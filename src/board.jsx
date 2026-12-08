@@ -21,26 +21,38 @@ export function Snow({ ambient = false }) {
   </div>;
 }
 
-export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, onThreshold, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView }) {
-  const { t, date } = useLanguage();
+export function Board({ calendar, opened, available, doorName, active, onChoose, onOpen, onCancel, onThreshold, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView }) {
+  const { t } = useLanguage();
   const { snow = true, lighting = true, sparkles = true } = calendar.effects ?? {};
   const canvas = useRef(null);
   const markers = useRef(new Map());
   const controls = useRef({ ...baseline, gesture: 0 });
   const drag = useRef(null);
+  const holdTimer = useRef(0);
   const ignoreClickUntil = useRef(0);
   const [canvasReady, setCanvasReady] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
   const [flat, setFlat] = useState(baseline);
   const [pull, setPull] = useState(0);
+  const [discovered, setDiscovered] = useState(() => new Set());
+  const [shownLabel, setShownLabel] = useState(null);
+  const [hold, setHold] = useState(null);
+  const [huntMessage, setHuntMessage] = useState('');
+  const { shape, visibility = 'visible', placement, theme } = calendar.design ?? {};
+  const hunting = visibility !== 'visible';
+  const count = calendar.doorCount ?? 24;
   const orientation = calendar.orientation;
   const board = boardDimensions(orientation);
   const sizeKey = calendar.doorSizes?.join(',') ?? '';
-  const doors = useMemo(() => doorsForLayout(calendar.year, calendar.layout, orientation, sizeKey.split(',')),
-    [calendar.year, calendar.layout, orientation, sizeKey]);
+  const placementKey = JSON.stringify(placement === 'manual' ? calendar.doorPositions ?? [] : []);
+  const doors = useMemo(() => doorsForLayout(calendar.year, calendar.layout, orientation, sizeKey.split(','), count, JSON.parse(placementKey), shape),
+    [calendar.year, calendar.layout, orientation, sizeKey, count, placementKey, shape]);
+  const hidden = new Set(doors.map(cell => cell.day).filter(day =>
+    (visibility === 'hidden' || (visibility === 'mixed' && calendar.hiddenDoors?.includes(day))) && !opened.has(day) && !discovered.has(day)));
+  const masked = new Set(visibility === 'labels' ? doors.map(cell => cell.day).filter(day => !opened.has(day) && shownLabel !== day) : []);
   Object.assign(controls.current, {
-    opened, active, reduced, reward: sceneReward,
-    unlockedThrough: calendar.unlockedThrough, unfinishedDoors: calendar.unfinishedDoors, animatedLighting: lighting,
+    opened, active, reduced, available, hidden, masked, shape, labels: calendar.doorLabels ?? [],
+    reward: sceneReward, unfinishedDoors: calendar.unfinishedDoors, animatedLighting: lighting,
   });
 
   useEffect(() => {
@@ -67,7 +79,9 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
       if (controller.signal.aborted) scene?.destroy();
     }).catch(() => { if (!controller.signal.aborted) resetMarkers(); });
     return () => { controller.abort(); scene?.destroy(); resetMarkers(); };
-  }, [calendar.cover, board, doors]);
+  }, [calendar.cover, board, doors, shape]);
+
+  useEffect(() => () => clearTimeout(holdTimer.current), []);
 
   useEffect(() => {
     if (!active && markerFocus.current) {
@@ -87,12 +101,57 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
     if (!canvasReady) setFlat({ yaw, pitch });
   }
 
+  function discover(day) {
+    if (visibility === 'labels') {
+      setShownLabel(day);
+    } else {
+      setDiscovered(previous => new Set([...previous, day]));
+    }
+    setHuntMessage(t('Found {door}. Tap it to open.', { door: doorName(day) }));
+  }
+
+  function findAt(x, y) {
+    let best;
+    let distance = Infinity;
+    for (const day of [...hidden, ...masked]) {
+      const position = markers.current.get(day)?.getBoundingClientRect();
+      if (!position || position.width === 0) continue;
+      const dx = x - position.left - position.width / 2;
+      const dy = y - position.top - position.height / 2;
+      const normalized = (dx / Math.max(12, position.width * .57)) ** 2 + (dy / Math.max(12, position.height * .57)) ** 2;
+      if (normalized <= 1 && normalized < distance) {
+        best = day;
+        distance = normalized;
+      }
+    }
+    return best;
+  }
+
+  function cancelHold() {
+    clearTimeout(holdTimer.current);
+    setHold(null);
+  }
+
   function begin(event) {
     if (working || event.button !== 0 || drag.current || event.target.closest('[data-stage-control]')) return;
+    ignoreClickUntil.current = 0;
     drag.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
       yaw: controls.current.yaw, pitch: controls.current.pitch, moved: false, threshold: false,
     };
+    if (active || (!hidden.size && !masked.size)) return;
+    const pointer = drag.current;
+    const stage = event.currentTarget.getBoundingClientRect();
+    setHuntMessage('');
+    setHold({ x: pointer.x - stage.left, y: pointer.y - stage.top });
+    holdTimer.current = setTimeout(() => {
+      if (drag.current !== pointer || pointer.moved) return;
+      pointer.holdDone = true;
+      setHold(null);
+      const day = findAt(pointer.x, pointer.y);
+      if (day) discover(day);
+      else setHuntMessage(t('Try holding another spot.'));
+    }, 1000);
   }
 
   function move(event) {
@@ -102,6 +161,7 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
     const dy = event.clientY - pointer.y;
     if (!pointer.moved && Math.abs(dx) + Math.abs(dy) > 8) {
       pointer.moved = true;
+      cancelHold();
       setGrabbing(true);
       event.currentTarget.setPointerCapture(event.pointerId);
     }
@@ -122,8 +182,9 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
     const pointer = drag.current;
     if (pointer?.id !== event.pointerId) return;
     drag.current = null;
+    cancelHold();
     setGrabbing(false);
-    if (pointer.moved) ignoreClickUntil.current = performance.now() + 300;
+    if (pointer.moved || pointer.holdDone) ignoreClickUntil.current = performance.now() + 300;
     if (active && controls.current.gesture >= 0.55 && event.type === 'pointerup') {
       onOpen();
     } else {
@@ -151,17 +212,27 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
   const cropHeight = cell ? cell.height / board.height : 0;
   const revealedImage = sceneReward?.day === active ? rewardImage(sceneReward) : null;
   const coverUrl = calendar.cover && new URL(calendar.cover, document.baseURI).href;
-  return <section className={'calendar-view' + (orientation === 'portrait' ? ' portrait-board' : '')} aria-label={t('Interactive Advent calendar')}>
+  const message = feedback || (!active ? huntMessage : '');
+  const discoverable = [...hidden, ...masked];
+  return <section className={'calendar-view' + (orientation === 'portrait' ? ' portrait-board' : '')} aria-label={t('Interactive calendar')}>
     {!focusView && <div className="stage-head">
       <span className="stage-label"><span /> {t('THE CALENDAR')}</span>
-      <span className="stage-date">{t('DECEMBER')} {calendar.year}</span>
+      <span className="stage-date">{theme === 'christmas' ? t('DECEMBER') + ' ' : ''}{calendar.year}</span>
     </div>}
-    <div className={['stage', active ? 'stage-focused' : '', grabbing ? 'is-grabbing' : '', canvasReady ? 'has-canvas' : ''].join(' ')}
+    {hunting && !active && <div className="hunt-guide">
+      <span>{t(visibility === 'labels' ? 'Hold a door to see its label.' : 'Press and hold a spot to search.')}</span>
+      {calendar.design?.showCount && visibility !== 'labels' && <strong>{t(shape === 'egg' ? '{count} eggs to discover' : '{count} doors to discover', { count })}</strong>}
+      {discoverable.length > 0 && <button className="hunt-keyboard" type="button" onClick={() => discover(discoverable[0])}>
+        {t('Discover a door with the keyboard')}
+      </button>}
+    </div>}
+    <div className={['stage', active ? 'stage-focused' : '', grabbing ? 'is-grabbing' : '', canvasReady ? 'has-canvas' : '', shape === 'egg' ? 'egg-stage' : ''].join(' ')}
       style={{ '--yaw': flat.yaw + 'deg', '--pitch': flat.pitch + 'deg' }}
       onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
       onLostPointerCapture={end} onPointerLeave={event => {
         if (drag.current && !drag.current.moved) end(event);
       }}
+      onContextMenu={event => { if (hunting && !active) event.preventDefault(); }}
       aria-label={t('Advent calendar board. Use arrow keys or drag to rotate. Press Tab to choose a door.')}
       tabIndex={active ? -1 : 0} onKeyDown={keyOrbit}>
       <div className="stage-glow" aria-hidden="true" />
@@ -181,32 +252,41 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
             backgroundSize: (100 / cropWidth) + '% ' + (100 / cropHeight) + '%',
             backgroundPosition: ((focusedLeft - 50 * cropWidth) / (1 - cropWidth)) + '% ' +
               ((focusedTop - 50 * cropHeight) / (1 - cropHeight)) + '%',
-          }}><span className="door-number">{active}</span></div>
+          }}><span className="door-number">{calendar.doorLabels?.[active - 1] || active}</span></div>
         </div>}
       </div>
       <canvas id="calendar-canvas" ref={canvas} aria-hidden="true" />
       {snow && <Snow />}
+      {hold && <div className="hunt-hold" aria-hidden="true" style={{ left: hold.x, top: hold.y }}>
+        <svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="18" /><circle cx="21" cy="21" r="18" pathLength="100" /></svg>
+      </div>}
       <div className="door-markers">
         {doors.map(({ day, x, y, width, height }) => {
-          const status = doorStatus(day, opened, calendar.unlockedThrough, calendar.unfinishedDoors);
+          const status = doorStatus(day, opened, available, calendar.unfinishedDoors);
           const target = active === day;
-          const hidden = Boolean(active && !target);
+          const undiscovered = hidden.has(day);
+          const maskedLabel = masked.has(day);
+          const inaccessible = undiscovered || Boolean(active && !target);
           return <button key={day} ref={element => {
             if (element) markers.current.set(day, element); else markers.current.delete(day);
-          }} className={'door-marker ' + status + (target ? ' active-door-target' : '')} type="button"
-          tabIndex={hidden ? -1 : undefined} aria-hidden={hidden || undefined} aria-disabled={(target && working) || undefined}
+          }} className={'door-marker ' + status + (target ? ' active-door-target' : '') + (undiscovered ? ' undiscovered' : '')} type="button"
+          tabIndex={inaccessible ? -1 : undefined} aria-hidden={inaccessible || undefined} aria-disabled={(target && working) || undefined}
           style={{
             '--door-x': (x / board.width + 0.5) * 100 + '%', '--door-y': (0.5 - y / board.height) * 100 + '%',
             '--door-width': (width / board.width) * 100 + '%', '--door-height': (height / board.height) * 100 + '%',
           }}
-          aria-label={target ? t('Reveal the {date} surprise', { date: date(day) })
-            : t('{date}, {status}', { date: date(day), status: t(status) })}
+          aria-label={target ? t('Reveal the {date} surprise', { date: doorName(day) })
+            : maskedLabel ? t('Door with a hidden label') : t('{date}, {status}', { date: doorName(day), status: t(status) })}
           onClick={event => {
-            if (working || (event.detail !== 0 && performance.now() <= ignoreClickUntil.current)) return;
+            if (undiscovered || working || (event.detail !== 0 && performance.now() <= ignoreClickUntil.current)) return;
             if (target) onOpen();
+            else if (maskedLabel) {
+              if (event.detail === 0) discover(day);
+              else setHuntMessage(t('Hold a door to see its label.'));
+            }
             else if (!active) onChoose(day);
           }}>
-            <span className="door-number">{day}</span>
+            <span className="door-number">{maskedLabel ? '' : calendar.doorLabels?.[day - 1] || day}</span>
             {status === 'locked' && <LockKeyhole className="door-state-icon" aria-hidden="true" size={9} />}
             {status === 'opened' && <Check className="door-state-icon" aria-hidden="true" size={11} />}
           </button>;
@@ -215,14 +295,14 @@ export function Board({ calendar, opened, active, onChoose, onOpen, onCancel, on
       {active && <div className="stage-actions" data-stage-control>
         <button aria-label={t('Back to the calendar')} className="icon-btn stage-back" onClick={onCancel}><X size={19} /></button>
         <div className="door-instruction">
-          <div><strong>{date(active)}</strong><span>{t(opened.has(active) ? 'Tap inside to see the surprise' : 'Tap, swipe, or drag to open')}</span></div>
+          <div><strong>{doorName(active)}</strong><span>{t(opened.has(active) ? 'Tap inside to see the surprise' : 'Tap, swipe, or drag to open')}</span></div>
           <button type="button" className="primary-button compact" onClick={onOpen} disabled={working}>
             <Gift size={16} /> {t(working ? 'Opening…' : opened.has(active) ? 'See surprise' : 'Open door')}
           </button>
         </div>
       </div>}
-      {feedback && <div className="stage-feedback" role="status">
-        {calendar.unfinishedDoors ? <CircleDashed size={15} /> : <LockKeyhole size={15} />}{feedback}
+      {message && <div className="stage-feedback" role="status">
+        {hunting || calendar.unfinishedDoors ? <CircleDashed size={15} /> : <LockKeyhole size={15} />}{message}
       </div>}
       {sparkles && sceneReward && <div className="magic-flash" aria-hidden="true"><Snowflake /></div>}
     </div>

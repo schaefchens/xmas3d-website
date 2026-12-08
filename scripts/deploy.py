@@ -160,7 +160,8 @@ def stage_release(settings, manifest):
                 'put ' + quote(ROOT / 'app/.htaccess') + ' ' + PRIVATE + '/.htaccess',
                 '-mkdir ' + PRIVATE + '/staged']
     commands += build_uploads(manifest)
-    for source in [ROOT / 'app/bootstrap.php', ROOT / 'app/editor.php', ROOT / 'app/account-email.php', *sorted((ROOT / 'public').glob('*.php'))]:
+    app_sources = [ROOT / 'app' / name for name in ['events.php', 'event-demos.php', 'bootstrap.php', 'editor.php', 'account-email.php']]
+    for source in [*app_sources, *sorted((ROOT / 'public').glob('*.php'))]:
         commands += file_upload(source, PRIVATE + '/staged/' + source.name)
     transfer(settings, commands)
     transfer(settings, ['ls build/.vite/manifest.json', 'ls ' + PRIVATE + '/staged/index.php'])
@@ -198,7 +199,7 @@ def main():
     for demo in sorted((ROOT / 'app/demo').iterdir()):
         if demo.is_file() and not demo.name.startswith('.'):
             commands += file_upload(demo, PRIVATE + '/demo/' + demo.name)
-    for name in ['bootstrap.php', 'editor.php', 'account-email.php']:
+    for name in ['events.php', 'event-demos.php', 'bootstrap.php', 'editor.php', 'account-email.php']:
         commands += file_upload(ROOT / 'app' / name, PRIVATE + '/' + name)
     provision = not args.skip_owner_setup and not re.search(r'(?<![\w.-])(?:config|owner-setup)\.php(?![\w.-])', listing)
     for name in ['.htaccess', 'runtime.php', 'api.php', 'media.php', 'share-image.php']:

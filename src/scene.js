@@ -77,6 +77,40 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
     return [l, b, r, b, r, t, l, t];
   }
 
+  function eggGeometry(cell, hinge, face, paper, outline, root) {
+    const steps = 40;
+    const vectors = Array.from({ length: steps }, (_, index) => {
+      const angle = index * Math.PI * 2 / steps;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      return {
+        egg: [x * (1 - 0.14 * y) * 0.97, y],
+        box: [x / Math.max(Math.abs(x), Math.abs(y)), y / Math.max(Math.abs(x), Math.abs(y))],
+      };
+    });
+    const point = ([x, y]) => [x * cell.width / 2, y * cell.height / 2];
+    const uv = (x, y) => [0.5 + (cell.x + x) / width, 0.5 - (cell.y + y) / height];
+    const panel = [cell.width / 2, 0, .003], backing = [cell.width / 2, 0, .001];
+    const panelUVs = uv(0, 0), triangles = [];
+    const patch = [], patchUVs = [], rim = [], ring = [];
+    for (let index = 0; index < steps; index++) {
+      const [x, y] = point(vectors[index].egg);
+      const [bx, by] = point(vectors[index].box);
+      panel.push(x + cell.width / 2, y, .003);
+      backing.push(x + cell.width / 2, y, .001);
+      panelUVs.push(...uv(x, y));
+      patch.push(cell.x + x, cell.y + y, zFace, cell.x + bx, cell.y + by, zFace);
+      patchUVs.push(...uv(x, y), ...uv(bx, by));
+      rim.push(x * .965 + cell.width / 2, y * .965, .006, x + cell.width / 2, y, .006);
+      const next = (index + 1) % steps;
+      triangles.push(0, index + 1, next + 1);
+      ring.push(2 * index, 2 * index + 1, 2 * next + 1, 2 * index, 2 * next + 1, 2 * next);
+    }
+    surface(root, face, patch, patchUVs, ring);
+    surface(hinge, face, panel, panelUVs, triangles);
+    surface(hinge, paper, backing, panelUVs, [...triangles].reverse());
+    return surface(hinge, outline, rim, new Array(steps * 4).fill(0), ring);
+  }
+
   function loadArtwork(url, aspect, limit = 1536, contain = false) {
     return new Promise((resolve, reject) => {
       const source = new Image();
@@ -145,7 +179,7 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
     useLighting: false,
   });
   const inset = material({ emissive: new Color(0.31, 0.15, 0.051), useLighting: false });
-  const atlas = numberAtlas();
+  const atlas = numberAtlas(doors.length);
   const numbers = new Texture(device, {
     name: 'Door numbers', width: atlas.canvas.width, height: atlas.canvas.height,
     format: PIXELFORMAT_SRGBA8, addressU: ADDRESS_CLAMP_TO_EDGE, addressV: ADDRESS_CLAMP_TO_EDGE,
@@ -186,21 +220,27 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
     const hinge = new Entity('Door ' + day);
     root.addChild(hinge);
     hinge.setLocalPosition(left, y, zFace - 0.003);
-    box(hinge, paper, cell.width / 2, 0, -0.015, cell.width - 0.017, cell.height - 0.017, 0.031);
-    quad(hinge, face, 0, -cell.height / 2, cell.width, cell.height / 2, 0.003, coverUV(left, bottom, right, top));
-    const s = 0.012, pad = 0.014;
-    for (const [x0, y0, x1, y1] of [
-      [pad, -cell.height / 2 + pad, cell.width - pad, -cell.height / 2 + pad + s],
-      [pad, cell.height / 2 - pad - s, cell.width - pad, cell.height / 2 - pad],
-      [pad, -cell.height / 2 + pad + s, pad + s, cell.height / 2 - pad - s],
-      [cell.width - pad - s, -cell.height / 2 + pad + s, cell.width - pad, cell.height / 2 - pad - s],
-    ]) {
-      quad(hinge, crease, x0, y0, x1, y1, 0.005, [0, 0, 1, 0, 1, 1, 0, 1]);
+    const borders = [];
+    const egg = controls.current.shape === 'egg';
+    if (egg) {
+      borders.push(eggGeometry(cell, hinge, face, paper, crease, root));
+    } else {
+      box(hinge, paper, cell.width / 2, 0, -0.015, cell.width - 0.017, cell.height - 0.017, 0.031);
+      quad(hinge, face, 0, -cell.height / 2, cell.width, cell.height / 2, 0.003, coverUV(left, bottom, right, top));
+      const s = 0.012, pad = 0.014;
+      for (const [x0, y0, x1, y1] of [
+        [pad, -cell.height / 2 + pad, cell.width - pad, -cell.height / 2 + pad + s],
+        [pad, cell.height / 2 - pad - s, cell.width - pad, cell.height / 2 - pad],
+        [pad, -cell.height / 2 + pad + s, pad + s, cell.height / 2 - pad - s],
+        [cell.width - pad - s, -cell.height / 2 + pad + s, cell.width - pad, cell.height / 2 - pad - s],
+      ]) {
+        borders.push(quad(hinge, crease, x0, y0, x1, y1, .005, [0, 0, 1, 0, 1, 1, 0, 1]));
+      }
     }
-    const halfBadge = Math.min(cell.width, cell.height) * 0.41;
-    quad(hinge, numberMaterial, cell.width / 2 - halfBadge, -halfBadge, cell.width / 2 + halfBadge,
+    const halfBadge = Math.min(cell.width, cell.height) * (egg ? .31 : .41);
+    const badge = quad(hinge, numberMaterial, cell.width / 2 - halfBadge, -halfBadge, cell.width / 2 + halfBadge,
       halfBadge, 0.008, atlas.uvs(day));
-    panelByDay.set(day, { hinge, cell, angle: 0 });
+    panelByDay.set(day, { hinge, cell, borders, badge, angle: 0 });
   }
 
   let yaw = homeYaw;
@@ -297,10 +337,16 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
     for (const [day, panel] of panelByDay) {
       const { cell, hinge } = panel;
       const isActive = input.active === day;
-      const status = doorStatus(day, input.opened, input.unlockedThrough, input.unfinishedDoors);
-      if (panel.status !== status) {
-        panel.status = status;
-        atlas.paint(day, status);
+      const status = doorStatus(day, input.opened, input.available, input.unfinishedDoors);
+      const visible = !input.hidden.has(day);
+      const showLabel = !input.masked.has(day);
+      const label = input.labels[day - 1] || String(day);
+      const appearance = [status, label, showLabel, visible].join(':');
+      if (panel.appearance !== appearance) {
+        panel.appearance = appearance;
+        panel.badge.enabled = visible;
+        for (const border of panel.borders) border.enabled = visible;
+        atlas.paint(day, status, label, showLabel);
         updatedNumbers = true;
       }
       const aim = input.opened.has(day) ? (isActive ? -108 : -39) : isActive ? -109 * input.gesture : 0;

@@ -1,6 +1,5 @@
 const tile = 128;
 const columns = 8;
-const rows = 4;
 const palettes = {
   available: { fill: '#281a12ed', edge: '#e6b968', number: '#ffebbd' },
   locked: { fill: '#101a2be8', edge: '#a5b6cdca', number: '#fbf7ee' },
@@ -8,12 +7,13 @@ const palettes = {
   unfinished: { fill: '#161d29ed', edge: '#748198', number: '#b5c2d1' },
 };
 
-export function doorStatus(day, opened, unlockedThrough, unfinishedDoors) {
+export function doorStatus(day, opened, available, unfinishedDoors) {
   if (unfinishedDoors?.includes(day)) return 'unfinished';
-  return opened.has(day) ? 'opened' : day <= unlockedThrough ? 'available' : 'locked';
+  return opened.has(day) ? 'opened' : available.has(day) ? 'available' : 'locked';
 }
 
-export function numberAtlas() {
+export function numberAtlas(count) {
+  const rows = Math.ceil(count / columns);
   const canvas = document.createElement('canvas');
   canvas.width = tile * columns;
   canvas.height = tile * rows;
@@ -30,7 +30,7 @@ export function numberAtlas() {
       const bottom = (row + 1) / rows;
       return [left, bottom, right, bottom, right, top, left, top];
     },
-    paint(day, status) {
+    paint(day, status, label, showLabel) {
       const color = palettes[status];
       const x = (day - 1) % columns * tile;
       const y = Math.floor((day - 1) / columns) * tile;
@@ -48,7 +48,7 @@ export function numberAtlas() {
       context.font = '550 70px "Source Serif 4", Georgia, serif';
       context.textAlign = 'center';
       context.textBaseline = 'middle';
-      context.fillText(String(day), 64, 65, 92);
+      if (showLabel) context.fillText(label, 64, 65, 92);
       if (status !== 'available') {
         context.beginPath();
         context.arc(109, 20, 13, 0, Math.PI * 2);

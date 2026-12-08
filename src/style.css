@@ -90,14 +90,15 @@ img { display: block; max-width: 100%; }
 .season-select { isolation: isolate; }
 .season-select > svg { position: absolute; pointer-events: none; left: 12px; color: #b7cde6; }
 .season-select > svg:last-child { left: auto; right: 12px; }
-.season-prefix { position: absolute; pointer-events: none; left: 35px; }
 .season-select select {
   appearance: none;
   border: 0;
   color: inherit;
   background: transparent;
-  padding: 10px 32px 10px 89px;
+  padding: 10px 32px 10px 34px;
   min-height: 39px;
+  max-width: min(31vw, 255px);
+  text-overflow: ellipsis;
 }
 .season-select option { background: #172337; }
 .header-sound, .studio-back { padding-inline: 12px; }
@@ -272,6 +273,26 @@ img { display: block; max-width: 100%; }
 }
 .flat-window img, .flat-flap { position: absolute; inset: 0; width: 100%; height: 100%; }
 .flat-window img { object-fit: contain; }
+.egg-stage .flat-window, .egg-stage .flat-window > img, .egg-stage .flat-flap,
+.egg-stage .door-marker { border-radius: 50% 50% 48% 48% / 59% 59% 41% 41%; }
+.door-marker.undiscovered { opacity: 0; pointer-events: none; }
+.hunt-guide { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; color: #cbd9ee; font-size: .79rem; padding: 5px 4px 8px; }
+.hunt-guide strong { color: #f3d9a1; font-weight: 650; }
+.focus-view .hunt-guide { padding-inline: 8px; }
+.hunt-keyboard:not(:focus) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%);
+}
+.hunt-keyboard:focus { background: #1b2b42; color: #f4ecd8; padding: 5px 8px; border: 1px solid #728bab; border-radius: 6px; }
+.hunt-hold {
+  position: absolute; z-index: 4; width: 44px; height: 44px; pointer-events: none; transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 5px #061120);
+}
+.hunt-hold svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.hunt-hold circle { fill: none; stroke-width: 3px; stroke: #eef4fa77; }
+.hunt-hold circle + circle {
+  stroke: #ffda8b; stroke-dasharray: 100; stroke-dashoffset: 100; animation: hunt-hold 1s linear forwards;
+}
+@keyframes hunt-hold { to { stroke-dashoffset: 0; } }
 .flat-flap { background: #b68451 var(--cover) 50% 50% / cover; transform-origin: left center; box-shadow: inset 0 0 0 1px #f0dfc08a; transition: transform .13s; }
 
 .door-markers { position: absolute; inset: 0; opacity: 1; transition: opacity .16s; }
@@ -705,7 +726,7 @@ a.reward-artwork:hover { border-color: #b6d2ef; }
   .header-inner { gap: 9px; }
   .header-controls { gap: 6px; min-width: 0; }
   .header-sound { padding-inline: 10px; }
-  .header-sound span, .season-prefix { display: none; }
+  .header-sound span { display: none; }
   .season-select select { padding-inline: 32px 28px; }
   .season-select > svg { left: 10px; }
   .season-select > svg:last-child { right: 10px; }
@@ -738,4 +759,5 @@ a.reward-artwork:hover { border-color: #b6d2ef; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; scroll-behavior: auto !important; transition-duration: .001ms !important; }
   .snow > i { animation: none !important; top: calc((100% - var(--x)) * .92); }
+  .hunt-hold circle + circle { animation: none !important; stroke-dashoffset: 0; }
 }

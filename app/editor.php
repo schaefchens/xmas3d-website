@@ -153,14 +153,17 @@ function studioView(array $state, array $account): array
         $state['calendars'], static fn ($calendar) => calendarWorkspace($calendar) === $workspace
     )));
     usort($calendars, static fn ($a, $b) => $b['year'] <=> $a['year']);
+    $seasons = array_values(array_unique([...array_map('intval', array_keys($state['seasons'][$workspace] ?? [])), ...array_column($calendars, 'year')]));
+    rsort($seasons, SORT_NUMERIC);
     $view = [
-        'calendars' => $calendars,
+        'calendars' => $calendars, 'seasons' => $seasons,
         'maintainers' => canManageTeam($account) ? array_values(array_map('accountView', array_filter(
             $state['accounts'], static fn ($member) => accountWorkspace($member) === $workspace
         ))) : [],
         'maxUpload' => ini_get('upload_max_filesize'),
     ];
     if ($account['role'] === 'owner') {
+        $view['featuredCalendar'] = $state['featuredCalendar'] ?? null;
         $view['moderation'] = moderationView($state);
         $view['defaultGiftReceivers'] = defaultGiftReceivers($state);
         $view['defaultGiftRevision'] = $state['defaultGiftRevision'] ?? 0;
@@ -181,6 +184,19 @@ function updateSite(string $action, array $body): array
             $state['defaultGiftRevision'] = $revision + 1;
             return ['defaultGiftReceivers' => defaultGiftReceivers($state), 'defaultGiftRevision' => $state['defaultGiftRevision']];
         }
+        if ($action === 'feature-calendar') {
+            $id = $body['calendar'] ?? '';
+            if ($id === '') {
+                unset($state['featuredCalendar']);
+                return ['featuredCalendar' => null];
+            }
+            $calendar = requestedCalendar($state, ['calendar' => $id]);
+            if (!calendarIsPublic($calendar) || calendarWorkspace($calendar) !== 'main') {
+                throw new RequestError(404, 'That calendar does not exist.');
+            }
+            $state['featuredCalendar'] = calendarId($calendar);
+            return ['featuredCalendar' => $state['featuredCalendar']];
+        }
         $calendar = requestedCalendar($state, ['calendar' => $body['calendar'] ?? '']);
         if (!$calendar || calendarWorkspace($calendar) === 'main') {
             throw new RequestError(404, 'That calendar does not exist.');
@@ -188,7 +204,7 @@ function updateSite(string $action, array $body): array
         if (!is_bool($body['moderated'] ?? null)) {
             throw new RequestError(400, 'Invalid request data.');
         }
-        $key = calendarKey(calendarWorkspace($calendar), $calendar['year']);
+        $key = calendarRecordKey($calendar);
         if ($body['moderated'] !== !empty($calendar['moderated'])) {
             $state['calendars'][$key]['moderated'] = $body['moderated'];
             $state['calendars'][$key]['revision']++;
@@ -351,7 +367,7 @@ function assertPublishable(array $calendar): void
         throw new RequestError(400, 'Upload a full-cover image before publishing.');
     }
     $missing = [];
-    foreach ($calendar['doors'] as $day => $door) {
+    foreach (activeDoors($calendar) as $day => $door) {
         if (!readyDoor($door)) {
             $missing[] = $day;
         }
@@ -359,6 +375,110 @@ function assertPublishable(array $calendar): void
     if ($missing) {
         throw new RequestError(400, 'Add a title, text, and media for doors ' . implode(', ', $missing) . ' before publishing.');
     }
+    $schedule = readEventSchedule($calendar);
+    foreach (activeDoors($calendar) as $day => $door) {
+        $date = doorOpeningTime($calendar, $schedule, $day);
+        if (($schedule['mode'] === 'custom' && !$date) || ($date && $schedule['endDate'] && $date >= $schedule['endDate'])) {
+            throw new RequestError(400, 'Set valid door opening times before publishing.');
+        }
+    }
+}
+
+function createSeason(array $body): array
+{
+    $year = integer($body['year'] ?? null, 1900, 9999);
+    return accessState(static function (array &$state) use ($year) {
+        $workspace = accountWorkspace(requireAccount($state));
+        $state['seasons'][$workspace][$year] = true;
+        return ['season' => $year];
+    }, true);
+}
+
+function createEventCalendar(array &$state, string $workspace, int $year, array $body): array
+{
+    $preset = $body['preset'] ?? 'christmas';
+    if (!in_array($preset, ['christmas', 'easter', 'event'], true)) {
+        throw new RequestError(400, 'Choose a valid calendar preset.');
+    }
+    $calendar = emptyCalendar($year, field($body, 'title', 80, true), $workspace);
+    $legacy = calendarKey($workspace, $year);
+    if (isset($body['preset']) || isset($state['calendars'][$legacy])) {
+        do {
+            $calendar['edition'] = bin2hex(random_bytes(6));
+            $key = calendarRecordKey($calendar);
+        } while (isset($state['calendars'][$key]));
+    }
+    if ($preset !== 'christmas') {
+        $easter = $preset === 'easter';
+        $calendar['description'] = '';
+        $calendar['descriptionDe'] = '';
+        $calendar['doorCount'] = $easter ? 12 : 7;
+        $calendar['effects']['snow'] = false;
+        $calendar['design'] = ['theme' => $preset, 'visibility' => $easter ? 'hidden' : 'visible', 'shape' => $easter ? 'egg' : 'rectangle'];
+        $calendar['schedule'] = ['mode' => 'all', 'start' => ''];
+    }
+    $state['seasons'][$workspace][$year] = true;
+    return $state['calendars'][calendarRecordKey($calendar)] = $calendar;
+}
+
+function applyEventSettings(array &$calendar, array $body): void
+{
+    $count = isset($body['doorCount']) ? integer($body['doorCount'], 1, MAX_CALENDAR_DOORS) : calendarCount($calendar);
+    $calendar['doorCount'] = $count;
+    for ($day = 1; $day <= $count; $day++) {
+        $calendar['doors'][$day] ??= emptyDoor();
+    }
+    $schedule = calendarSchedule($calendar);
+    $schedule['mode'] = $body['releaseMode'] ?? $schedule['mode'];
+    $schedule['afterClose'] = $body['afterClose'] ?? $schedule['afterClose'];
+    if (!in_array($schedule['mode'], ['all', 'daily', 'custom'], true) || !in_array($schedule['afterClose'], ['closed', 'revisit'], true)) {
+        throw new RequestError(400, 'Choose a valid release schedule.');
+    }
+    foreach (['start' => 'eventStart', 'end' => 'eventEnd'] as $key => $field) {
+        if (array_key_exists($field, $body)) $schedule[$key] = field($body, $field, 16);
+    }
+    $calendar['schedule'] = $schedule;
+    $schedule = readEventSchedule($calendar);
+    if (($schedule['mode'] === 'daily' && !$schedule['startDate'])
+        || ($schedule['startDate'] && $schedule['endDate'] && $schedule['endDate'] <= $schedule['startDate'])) {
+        throw new RequestError(400, 'Choose a start for daily releases and a closing time after the start.');
+    }
+    if ($schedule['mode'] === 'custom') {
+        $zone = new DateTimeZone($calendar['timezone']);
+        foreach (activeDoors($calendar) as $door) calendarTime($door['opensAt'] ?? '', $zone);
+    }
+    $design = calendarDesign($calendar);
+    $options = [
+        'theme' => ['christmas', 'easter', 'event'], 'visibility' => ['visible', 'hidden', 'labels', 'mixed'],
+        'shape' => ['rectangle', 'egg'], 'placement' => ['automatic', 'manual'],
+    ];
+    foreach ($options as $key => $values) {
+        $value = $body[$key] ?? $design[$key];
+        if (!in_array($value, $values, true)) throw new RequestError(400, 'Choose valid door appearance settings.');
+        $design[$key] = $value;
+    }
+    if (array_key_exists('showCount', $body)) {
+        $design['showCount'] = in_array($body['showCount'], ['1', true], true);
+    }
+    $calendar['design'] = $design;
+}
+
+function updateDoorPosition(array $calendar, int $day, mixed $raw): ?array
+{
+    if (!is_array($raw)) throw new RequestError(400, 'Choose a position on the artwork.');
+    $x = $raw['x'] ?? '';
+    $y = $raw['y'] ?? '';
+    if ($x === '' && $y === '') return null;
+    if (!is_numeric($x) || !is_numeric($y) || $x < 0 || $x > 100 || $y < 0 || $y > 100) {
+        throw new RequestError(400, 'Choose a position on the artwork.');
+    }
+    $point = ['x' => round((float) $x, 2), 'y' => round((float) $y, 2)];
+    foreach ($calendar['doors'] as $other => $door) {
+        if ($other !== $day && isset($door['position']) && hypot($door['position']['x'] - $point['x'], $door['position']['y'] - $point['y']) < 3) {
+            throw new RequestError(400, 'Place the doors a little farther apart.');
+        }
+    }
+    return $point;
 }
 
 function saveCalendar(string $action, array $body): array
@@ -370,16 +490,15 @@ function saveCalendar(string $action, array $body): array
     try {
         $calendar = accessState(static function (array &$state) use ($action, $body, $year, &$created, &$retired) {
             $workspace = accountWorkspace(requireAccount($state));
-            $key = calendarKey($workspace, $year);
             if ($action === 'create-calendar') {
-                if (isset($state['calendars'][$key])) {
-                    throw new RequestError(409, 'A calendar already exists for that year.');
-                }
-                return $state['calendars'][$key] = emptyCalendar($year, field($body, 'title', 80, true), $workspace);
+                return createEventCalendar($state, $workspace, $year, $body);
             }
-            if (!isset($state['calendars'][$key])) {
+            $selected = isset($body['calendar']) ? requestedCalendar($state, ['calendar' => $body['calendar']])
+                : ($state['calendars'][calendarKey($workspace, $year)] ?? null);
+            if (!$selected || calendarWorkspace($selected) !== $workspace || $year !== $selected['year']) {
                 throw new RequestError(404, 'That calendar does not exist.');
             }
+            $key = calendarRecordKey($selected);
             $calendar = &$state['calendars'][$key];
             if ($action === 'save-calendar') {
                 verifyRevision($body, $calendar['revision']);
@@ -413,6 +532,7 @@ function saveCalendar(string $action, array $body): array
                 $calendar['orientation'] = $orientation;
                 $calendar['viewerMode'] = $viewerMode;
                 $calendar['musicPlayback'] = $musicPlayback;
+                applyEventSettings($calendar, $body);
                 if (array_key_exists('effects', $body)) {
                     $calendar['effects'] = updateCalendarEffects($calendar['effects'] ?? [], $body['effects']);
                 }
@@ -428,7 +548,7 @@ function saveCalendar(string $action, array $body): array
                 }
                 $calendar['revision']++;
             } else {
-                $day = integer($body['day'] ?? null, 1, 24);
+                $day = integer($body['day'] ?? null, 1, calendarCount($calendar));
                 $door = &$calendar['doors'][$day];
                 verifyRevision($body, $door['revision']);
                 $size = $body['size'] ?? $door['size'] ?? 'random';
@@ -441,6 +561,14 @@ function saveCalendar(string $action, array $body): array
                 $door['text'] = doorText($body, 'text');
                 $door['size'] = $size;
                 $door['mediaFormat'] = $format;
+                if (array_key_exists('label', $body)) $door['label'] = field($body, 'label', 12);
+                if (array_key_exists('opensAt', $body)) {
+                    $opensAt = field($body, 'opensAt', 16);
+                    calendarTime($opensAt, new DateTimeZone($calendar['timezone']));
+                    $door['opensAt'] = $opensAt;
+                }
+                if (array_key_exists('huntHidden', $body)) $door['huntHidden'] = in_array($body['huntHidden'], ['1', true], true);
+                if (array_key_exists('position', $body)) $door['position'] = updateDoorPosition($calendar, $day, $body['position']);
                 if (array_key_exists('link', $body)) {
                     $door['link'] = externalLink(field($body, 'link', 2048));
                 }
@@ -459,6 +587,7 @@ function saveCalendar(string $action, array $body): array
                 if ($calendar['published'] && !readyDoor($door)) {
                     throw new RequestError(400, 'A published door needs a title, text, and media.');
                 }
+                if ($calendar['published'] && array_key_exists('opensAt', $body)) assertPublishable($calendar);
                 $door['revision']++;
             }
             return $calendar;

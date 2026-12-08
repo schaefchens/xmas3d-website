@@ -8,7 +8,6 @@ import { playChime } from './sounds';
 import { LanguagePicker, useLanguage } from './i18n';
 
 const SOUND_KEY = 'advent:sound';
-const count = 24;
 const pad = number => String(number).padStart(2, '0');
 
 function useReducedMotion() {
@@ -44,24 +43,24 @@ function SoundToggle({ sound, onSound, compact = false }) {
   </button>;
 }
 
-function Header({ seasons, year, sound, onSound }) {
-  const { t } = useLanguage();
+function Header({ seasons, calendar, sound, onSound }) {
+  const { t, field } = useLanguage();
   return <header className="site-header">
     <div className="shell header-inner">
-      <Brand />
+      <Brand event={calendar?.design?.theme !== 'christmas' && Boolean(calendar)} />
       <div className="header-controls">
         {seasons.length > 0 && <label className="season-select">
           <CalendarDays size={16} aria-hidden="true" />
-          <span className="season-prefix" aria-hidden="true">{t('Season')}</span>
-          <select aria-label={t('Calendar year')} value={year || ''} onChange={event => {
-            const season = seasons.find(item => item.year === Number(event.target.value));
+          <select aria-label={t('Choose calendar')} value={calendar?.id ?? ''} onChange={event => {
+            const season = seasons.find(item => item.id === event.target.value);
+            if (!season) return;
             const url = new URL(season.url, window.location.href);
             const language = new URLSearchParams(window.location.search).get('lang');
             if (language) url.searchParams.set('lang', language);
             window.location.assign(url);
           }}>
-            {!year && <option value="" disabled>{t('Year')}</option>}
-            {seasons.map(season => <option value={season.year} key={season.year}>{season.year}</option>)}
+            {!calendar && <option value="" disabled>{t('Calendar')}</option>}
+            {seasons.map(season => <option value={season.id} key={season.id}>{season.year} · {field(season, 'title')}</option>)}
           </select>
           <ChevronDown size={13} aria-hidden="true" />
         </label>}
@@ -81,7 +80,7 @@ function SignupRibbon({ subtle = false }) {
   </a>;
 }
 
-function Progress({ opened }) {
+function Progress({ opened, count }) {
   const { t } = useLanguage();
   return <section className="progress-card" aria-label={t('Your calendar progress')}>
     <div className="progress-heading"><span><Gift size={16} /> {t('YOUR PROGRESS')}</span><strong>{pad(opened)} <small>/ {count}</small></strong></div>
@@ -92,10 +91,10 @@ function Progress({ opened }) {
   </section>;
 }
 
-function Footer() {
+function Footer({ event }) {
   const { t } = useLanguage();
   return <footer className="site-footer shell">
-    <span><Snowflake size={15} /> {t('A little wonder, every December.')}</span>
+    {!event && <span><Snowflake size={15} /> {t('A little wonder, every December.')}</span>}
     <div className="footer-controls">
       <a href="./?maintain=1"><Settings2 size={15} /> {t('Maintainer studio')}</a>
       <LanguagePicker />
@@ -104,19 +103,28 @@ function Footer() {
 }
 
 function CalendarExperience({ initial }) {
-  const { t, date, field } = useLanguage();
+  const { t, date, field, language } = useLanguage();
   const preview = initial.preview === true;
   const [calendar, setCalendar] = useState(initial.calendar);
   const { snow = true, sound: soundEffects = true, vibration = true } = calendar.effects ?? {};
   const [seasons, setSeasons] = useState(initial.seasons);
   const { id, year } = calendar;
-  const progressKey = preview ? null : 'advent:opened:' + (id.startsWith('main-') ? year : id);
+  const { visibility, theme, showCount = true } = calendar.design ?? {};
+  const christmas = theme === 'christmas';
+  const count = calendar.doorCount ?? 24;
+  const progressKey = preview ? null : 'advent:opened:' + (/^main-\d{4}$/.test(id) ? year : id);
+  const receiptKey = preview ? null : 'advent:receipts:' + id;
   const [stored, setStored] = useState(() => {
     if (!progressKey) return [];
     const previous = readPreference(progressKey, []);
     return Array.isArray(previous) ? previous : [];
   });
-  const opened = new Set(stored.filter(day => Number.isInteger(day) && day >= 1 && day <= calendar.unlockedThrough));
+  const [receipts, setReceipts] = useState(() => receiptKey ? readPreference(receiptKey, {}) : {});
+  const opened = new Set(stored.filter(day => Number.isInteger(day) && day >= 1 && day <= count));
+  const available = new Set(calendar.availableDays ?? []);
+  if (calendar.isClosed && calendar.revisitAfterClose) {
+    for (const day of opened) if (receipts[day]) available.add(day);
+  }
   const [active, setActive] = useState(null);
   const [sceneReward, setSceneReward] = useState(null);
   const [reward, setReward] = useState(null);
@@ -139,6 +147,18 @@ function CalendarExperience({ initial }) {
   const focusView = allowsFocus && (focusOverride ?? calendar.viewerMode === 'focus');
   const title = field(calendar, 'title');
   const description = field(calendar, 'description');
+  const legacyDates = christmas && calendar.releaseMode === 'daily' && calendar.startsAt?.startsWith(year + '-12-01T00:00');
+  const doorName = day => calendar.doorLabels?.[day - 1] || (legacyDates ? date(day) : t('Door {day}', { day }));
+  const formattedTime = value => new Intl.DateTimeFormat(language, {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: calendar.timezone,
+  }).format(new Date(value));
+
+  function unavailableMessage(day) {
+    const time = calendar.openingTimes?.[day - 1];
+    if (calendar.isClosed) return t('This event has closed.');
+    if (legacyDates) return t('Door {day} opens on {date}.', { day, date: date(day, year) });
+    return time ? t('This door opens on {date}.', { date: formattedTime(time) }) : t('This door is not available yet.');
+  }
 
   useEffect(() => { document.title = title; }, [title]);
   useEffect(() => () => clearTimeout(focusTimer.current), []);
@@ -159,6 +179,7 @@ function CalendarExperience({ initial }) {
         const previous = readPreference(progressKey, []);
         if (Array.isArray(previous)) setStored(previous);
       }
+      if (receiptKey && event.key === receiptKey) setReceipts(readPreference(receiptKey, {}));
     };
     window.addEventListener('storage', sync);
     return () => {
@@ -170,7 +191,7 @@ function CalendarExperience({ initial }) {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('storage', sync);
     };
-  }, [id, progressKey, preview]);
+  }, [id, progressKey, receiptKey, preview]);
 
   const mediaPlaying = Boolean(reward && (reward.youtube || /^(audio|video)\//.test(reward.extraType ?? '')));
   const repeatMusic = calendar.musicPlayback !== 'once';
@@ -243,8 +264,8 @@ function CalendarExperience({ initial }) {
       showNotice(t('This door is still being set up.'));
       return;
     }
-    if (day > calendar.unlockedThrough) {
-      showNotice(t('Door {day} opens on {date}.', { day, date: date(day, year) }));
+    if (!available.has(day)) {
+      showNotice(unavailableMessage(day));
       if (vibration) vibrate(19);
       if (chimes) playChime('locked');
       return;
@@ -291,12 +312,18 @@ function CalendarExperience({ initial }) {
     }
     try {
       const params = preview ? { calendar: id, day, preview: 1 } : { calendar: id, day };
+      if (!preview && receipts[day]) params.receipt = receipts[day];
       const result = await api('door', { params, signal: attempt.signal });
       if (attempt.signal.aborted) return;
       setSceneReward(result.door);
       const previous = progressKey ? readPreference(progressKey, stored) : stored;
       const next = Array.from(new Set([...(Array.isArray(previous) ? previous : stored), ...stored, day]));
       if (progressKey) storePreference(progressKey, next);
+      if (receiptKey && result.receipt) {
+        const nextReceipts = { ...readPreference(receiptKey, {}), ...receipts, [day]: result.receipt };
+        storePreference(receiptKey, nextReceipts);
+        setReceipts(nextReceipts);
+      }
       setStored(next);
       animation.current = setTimeout(() => {
         request.current = null;
@@ -310,50 +337,50 @@ function CalendarExperience({ initial }) {
       if (error.status === 404 || (preview && [401, 403].includes(error.status))) {
         window.location.reload();
       } else {
-        showNotice(error.status === 423 ? t('Door {day} opens on {date}.', { day, date: date(day, year) }) : t(error.message));
+        showNotice(error.status === 423 ? (error.message === 'This event has closed.' ? t(error.message) : unavailableMessage(day)) : t(error.message));
       }
     }
   }
 
   const [nowYear, month, dayOfMonth] = calendar.today.split('-').map(Number);
-  const isDecember = nowYear === year && month === 12;
-  const isAdvent = isDecember && dayOfMonth <= count;
+  const isDecember = legacyDates && nowYear === year && month === 12;
+  const isAdvent = isDecember && dayOfMonth <= count && available.has(dayOfMonth);
   const latest = !preview && isAdvent ? dayOfMonth : null;
-  const availableDays = Array.from({ length: calendar.unlockedThrough }, (_, i) => i + 1)
-    .filter(day => !calendar.unfinishedDoors?.includes(day));
+  const availableDays = [...available];
   const next = latest || availableDays.find(day => !opened.has(day)) || availableDays.at(-1);
   const standardTitle = title.toLowerCase() === 'december after dark';
   return <div className={'visitor-page' + (focusView ? ' focus-view' : '') + (preview ? ' calendar-preview' : '')}
     onPointerMove={revealFocusTools} onPointerDown={revealFocusTools}>
     {snow && <Snow ambient />}
-    {!focusView && <Header year={year} seasons={seasons} sound={sound} onSound={hasSound ? toggleSound : undefined} />}
+    {!focusView && <Header calendar={calendar} seasons={seasons} sound={sound} onSound={hasSound ? toggleSound : undefined} />}
     {preview ? <div className="preview-toolbar">
       <div className="shell">
         <strong>{t('Private preview')}</strong>
-        <a href={'./?maintain=1&year=' + year}>{t('Back to studio')}</a>
+        <a href={'./?maintain=1&calendar=' + id + '&lang=' + language}>{t('Back to studio')}</a>
       </div>
     </div> : <SignupRibbon subtle={focusView} />}
     <main className="shell calendar-layout">
       {!focusView && <aside className="calendar-intro">
-        <p className="eyebrow intro-label"><Sparkles size={15} /> {t('THE ADVENT CALENDAR')}</p>
+        <p className="eyebrow intro-label"><Sparkles size={15} /> {t(christmas ? 'THE ADVENT CALENDAR' : visibility === 'hidden' || visibility === 'mixed' ? 'THE HUNT' : 'THE EVENT CALENDAR')}</p>
         <h1>{standardTitle ? <>December <em>After Dark</em></> : title}</h1>
         {description && <p className="intro-description">{description}</p>}
         <div className="intro-actions">
-          {(!preview || next) && <button type="button" className="primary-button today-button"
+          {(visibility === 'visible' || !visibility) && (!preview || next) && <button type="button" className="primary-button today-button"
             onClick={() => choose(next)} disabled={!next || Boolean(active)}>
             {next ? <Gift size={18} /> : <LockKeyhole size={17} />}
             {t(preview ? 'Try a finished door' :
-              latest ? (opened.has(latest) ? 'Revisit today’s door' : 'Open today’s door') : next ? 'Explore the doors' : 'Doors open December 1')}
+              latest ? (opened.has(latest) ? 'Revisit today’s door' : 'Open today’s door') : next ? 'Explore the doors' : 'Doors unavailable')}
           </button>}
-          {preview ? <p className="season-status">{t('{count} of 24 doors ready to preview', { count: availableDays.length })}</p> :
-            <p className="season-status"><span aria-hidden="true" />{t(isAdvent ? '{date} · Door {day} is available'
-            : calendar.unlockedThrough ? 'All 24 doors are available' : 'The season begins December 1',
-            { date: date(dayOfMonth), day: pad(dayOfMonth) })}</p>}
+          {preview ? <p className="season-status">{t('{ready} of {total} doors ready to preview', { ready: availableDays.length, total: count })}</p> :
+            <p className="season-status"><span aria-hidden="true" />
+              {calendar.isClosed ? t('This event has closed.') : isAdvent ? t('{date} · Door {day} is available',
+                { date: date(dayOfMonth), day: pad(dayOfMonth) }) : available.size ? t('Doors are available') : t('Doors unavailable')}
+            </p>}
         </div>
-        <Progress opened={opened.size} />
+        {(showCount || visibility === 'visible') && <Progress opened={opened.size} count={count} />}
       </aside>}
       <Board key={[calendar.cover, calendar.layout, calendar.orientation, calendar.doorSizes?.join(',')].join(':')}
-        calendar={calendar} opened={opened} active={active} working={working} feedback={notice}
+        calendar={calendar} opened={opened} available={available} doorName={doorName} active={active} working={working} feedback={notice}
         focusView={focusView} onFocusView={allowsFocus ? () => setFocusOverride(true) : undefined}
         onChoose={choose} onOpen={() => open(active)} onCancel={dismiss} sceneReward={sceneReward} reduced={reduced} markerFocus={markerFocus}
         onThreshold={() => { if (vibration) vibrate(15); if (chimes) playChime('threshold'); }} />
@@ -362,9 +389,9 @@ function CalendarExperience({ initial }) {
       {hasSound && <SoundToggle sound={sound} onSound={toggleSound} compact />}
       <button type="button" className="icon-btn" onClick={leaveFocus} aria-label={t('Leave distraction-free view')}
         title={t('Leave distraction-free view')}><Minimize size={19} /></button>
-    </div> : <Footer />}
+    </div> : <Footer event={!christmas} />}
     {calendar.music && <audio ref={audio} src={calendar.music} loop={repeatMusic} preload="none" />}
-    {reward && <Reward reward={reward} dismiss={dismiss} year={year} />}
+    {reward && <Reward reward={reward} dismiss={dismiss} occasion={legacyDates ? date(reward.day, year) : doorName(reward.day)} />}
   </div>;
 }
 

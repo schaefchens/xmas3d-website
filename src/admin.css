@@ -23,6 +23,21 @@
 .studio-navigation { padding: 15px; }
 .nav-heading, .panel-heading { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .nav-heading h2 { margin: 0; font-size: 16px; }
+.nav-heading h3 { margin: 0; font-size: 14px; }
+.featured-action { margin-bottom: 16px; }
+.event-fields { display: grid; gap: 12px; }
+.placement-map {
+  position: relative; overflow: hidden; width: min(100%, 560px);
+  border-radius: 8px; background: #192b44; cursor: crosshair;
+}
+.placement-map img { width: 100%; height: 100%; object-fit: cover; }
+.placement-map span {
+  pointer-events: none; position: absolute; display: grid; place-items: center;
+  transform: translate(-50%, -50%); min-width: 22px; min-height: 22px;
+  background: #152840; color: #e6f4ff; border: 1px solid #a2c2e9; border-radius: 50%;
+  font-size: 11px; font-weight: 700;
+}
+.placement-map .chosen { background: #f3cb8b; color: #231921; border-color: #fff0cc; }
 .studio-form { display: grid; gap: 16px; }
 .studio-form label:not(.check-label, .upload-field), .studio-year { display: grid; gap: 7px; color: #d8e5f3; font-size: 14px; font-weight: 550; }
 .studio-year { margin-block: 14px; }

@@ -6,8 +6,8 @@ import { Media } from './shared';
 
 const DoorMarkdown = lazy(() => import('./markdown'));
 
-export function Reward({ reward, dismiss, year }) {
-  const { t, date, field, language } = useLanguage();
+export function Reward({ reward, dismiss, occasion }) {
+  const { t, field, language } = useLanguage();
   const title = field(reward, 'title');
   const artwork = rewardImage(reward);
   const hasVideo = Boolean(reward.youtube || reward.extraType?.startsWith('video/'));
@@ -46,7 +46,7 @@ export function Reward({ reward, dismiss, year }) {
         </div>
       </div>}
       <div className="reward-copy">
-        <p className="eyebrow"><Sparkles size={16} /> {date(reward.day, year).toLocaleUpperCase(language)}</p>
+        <p className="eyebrow"><Sparkles size={16} /> {occasion.toLocaleUpperCase(language)}</p>
         <h2 id="reward-title">{title}</h2>
         {destination && <a className="outline-button reward-link" href={destination} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> {t('Open surprise link')}</a>}
         {showCompanionMedia && (reward.extra || reward.youtube) &&

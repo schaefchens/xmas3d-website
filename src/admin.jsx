@@ -3,6 +3,7 @@ import { CalendarDays, Check, ChevronLeft, DoorOpen, Eye, Gift, ImagePlus, Loade
 import { api } from './api';
 import { Brand, Media } from './shared';
 import { ShareCalendar } from './share';
+import { calendarPresets, DoorOptions, EventSettings } from './calendar-options';
 import { LanguagePicker, useLanguage } from './i18n';
 import './admin.css';
 
@@ -20,6 +21,8 @@ const progressText = {
   register: 'Creating account…',
   setup: 'Creating account…',
   'create-calendar': 'Creating calendar…',
+  'create-season': 'Creating season…',
+  'feature-calendar': 'Updating the homepage…',
   'signup-email': 'Sending email…',
   'forgot-password': 'Sending email…',
   'request-account-verification': 'Sending email…',
@@ -204,11 +207,11 @@ function GiftReceivers({ initial, flagDirty, siteWide = false }) {
   </fieldset>;
 }
 
-function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload }) {
-  const { t, language } = useLanguage();
+function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload, featured, canFeature }) {
+  const { t, language, field } = useLanguage();
   const [sharing, setSharing] = useState(false);
   return <section className="panel editor-panel">
-    <div className="panel-heading"><div><p className="eyebrow"><Settings2 size={15} /> {t('SEASON SETTINGS')}</p><h2>{t('{year} Calendar', { year: calendar.year })}</h2></div>
+    <div className="panel-heading"><div><p className="eyebrow"><Settings2 size={15} /> {t('SEASON SETTINGS')}</p><h2>{field(calendar, 'title')}</h2></div>
       <div className="button-row season-actions">
         <a className="outline-button" href={calendar.previewUrl + '&lang=' + language} target="_blank" rel="noreferrer">
           <Eye size={16} /> {t('Preview calendar')}
@@ -218,6 +221,10 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload }) {
           <button type="button" className="outline-button whatsapp-button" onClick={() => setSharing(true)}><MessageCircle size={16} /> {t('WhatsApp share')}</button>
         </>}
       </div></div>
+    {canFeature && calendar.published && <SubmitButton type="button" className="outline-button compact featured-action"
+      action="feature-calendar" onClick={() => submit('feature-calendar', { calendar: featured ? '' : calendar.id })}>
+      {t(featured ? 'Remove from homepage' : 'Feature on homepage')}
+    </SubmitButton>}
     <form className="studio-form" onChange={flagDirty} onSubmit={event => {
       event.preventDefault();
       submit('save-calendar', new FormData(event.currentTarget));
@@ -225,6 +232,7 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload }) {
       {calendar.moderated && <p className="form-message danger">{t('The supermaintainer has taken this calendar down.')}</p>}
       {dirty && <p className="form-hint">{t('Save your changes to see them in the preview.')}</p>}
       <input type="hidden" name="year" value={calendar.year} />
+      <input type="hidden" name="calendar" value={calendar.id} />
       <input type="hidden" name="revision" value={calendar.revision} />
       <div className="form-columns">
         <label>{t('Calendar title')}<input name="title" defaultValue={calendar.title} maxLength={80} required /></label>
@@ -237,6 +245,7 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload }) {
       <label>{t('Welcome text in German (optional)')}
         <textarea name="descriptionDe" rows={3} defaultValue={calendar.descriptionDe} maxLength={400} />
       </label>
+      <EventSettings calendar={calendar} />
       <div className="form-columns">
         <label>{t('Door layout')}
           <select name="layout" defaultValue={calendar.layout}>
@@ -283,7 +292,7 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload }) {
       <GiftReceivers initial={calendar.giftReceivers} flagDirty={flagDirty} />
       <div className="publish-option">
         <label className="check-label"><input type="checkbox" name="published" value="1" defaultChecked={calendar.published} /> {t('Publish this season')}</label>
-        <p className="form-hint">{t('Publishing requires a cover and 24 completed doors. A published future season still unlocks on its own December dates.')}</p>
+        <p className="form-hint">{t('Publishing requires a cover and all doors completed. Doors unlock on the release schedule.')}</p>
       </div>
       <SubmitButton className="primary-button" action="save-calendar"><Save size={17} /> {t('Save season')}</SubmitButton>
     </form>
@@ -302,15 +311,18 @@ function DoorEditor({ calendar, day, submit, flagDirty }) {
       ? t('Use at most {limit} characters.', { limit: limitLabel }) : '');
   };
   return <section className="panel editor-panel">
-    <div className="panel-heading"><div><p className="eyebrow"><DoorOpen size={15} /> {t('DOOR CONTENT')}</p><h2>{date(day)}</h2></div>
+    <div className="panel-heading"><div><p className="eyebrow"><DoorOpen size={15} /> {t('DOOR CONTENT')}</p>
+      <h2>{calendar.design.theme === 'christmas' ? date(day) : t('Door {day}', { day })}</h2></div>
       <span className={'editor-chip ' + (ready(door) ? 'complete' : '')}>{t(ready(door) ? 'Complete' : 'Incomplete')}</span></div>
     <form className="studio-form" onChange={flagDirty} onSubmit={event => {
       event.preventDefault();
       submit('save-door', new FormData(event.currentTarget), event.nativeEvent.submitter?.value === 'next');
     }}>
       <input type="hidden" name="year" value={calendar.year} />
+      <input type="hidden" name="calendar" value={calendar.id} />
       <input type="hidden" name="day" value={day} />
       <input type="hidden" name="revision" value={door.revision} />
+      <DoorOptions calendar={calendar} door={door} flagDirty={flagDirty} />
       <div className="form-columns">
         <label>{t('Door size')}
           <select name="size" defaultValue={door.size ?? 'random'}>
@@ -360,7 +372,7 @@ function DoorEditor({ calendar, day, submit, flagDirty }) {
       </label>
       <div className="button-row">
         <SubmitButton className="primary-button" action="save-door" value="save"><Save size={17} /> {t('Save door')}</SubmitButton>
-        {day < 24 && <SubmitButton className="outline-button" action="save-door" value="next" next>
+        {day < calendar.doorCount && <SubmitButton className="outline-button" action="save-door" value="next" next>
           {t('Save and edit next door')}
         </SubmitButton>}
       </div>
@@ -368,36 +380,63 @@ function DoorEditor({ calendar, day, submit, flagDirty }) {
   </section>;
 }
 
-function CreateCalendarForm({ year, create, compact = false }) {
+function CreateCalendarForm({ year, create, compact = false, chooseYear = false }) {
   const { t } = useLanguage();
   return <form className={'studio-form' + (compact ? ' create-form' : '')} onSubmit={event => {
     event.preventDefault();
     create(credentialFields(event.currentTarget));
   }}>
-    <label>{t('Year')}<input type="number" min="1900" max="9999" name="year" defaultValue={year} required /></label>
-    <label>{t('Calendar title')}<input name="title" maxLength={80} required placeholder={t('Christmas with our family')} /></label>
+    {chooseYear ? <label>{t('Year')}<input type="number" min="1900" max="9999" name="year" defaultValue={year} required /></label> :
+      <input type="hidden" name="year" value={year} />}
+    <label>{t('Calendar preset')}
+      <select name="preset">{Object.entries(calendarPresets).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select>
+    </label>
+    <label>{t('Calendar title')}<input name="title" maxLength={80} required /></label>
     <SubmitButton className={'primary-button' + (compact ? ' compact' : '')} action="create-calendar">{t('Create calendar')}</SubmitButton>
   </form>;
 }
 
-function SeasonNavigation({ data, calendar, selection, selectYear, select, pending, create }) {
-  const { t } = useLanguage();
-  const [creating, setCreating] = useState(false);
+function SeasonNavigation({ data, year, calendar, selection, selectYear, selectCalendar, select, pending, create, addSeason }) {
+  const { t, field } = useLanguage();
+  const [creatingSeason, setCreatingSeason] = useState(false);
+  const [creatingCalendar, setCreatingCalendar] = useState(false);
+  const calendars = data.calendars.filter(item => item.year === year);
+  const suggestedYear = Math.min(9999, Math.max(new Date().getFullYear() - 1, ...data.seasons) + 1);
   return <aside className="panel studio-navigation">
     <div className="nav-heading"><h2>{t('Calendar seasons')}</h2>
-      {calendar && <button type="button" className="icon-btn" onClick={() => setCreating(!creating)} aria-label={t('Add a calendar season')} aria-expanded={creating}><Plus size={18} /></button>}
+      <button type="button" className="icon-btn" onClick={() => setCreatingSeason(!creatingSeason)}
+        aria-label={t('Add a calendar season')} aria-expanded={creatingSeason}><Plus size={18} /></button>
     </div>
-    {creating && <CreateCalendarForm compact
-      year={Math.min(9999, Math.max(new Date().getFullYear() - 1, ...data.calendars.map(c => c.year)) + 1)}
-      create={async body => { if (await create(body)) setCreating(false); }} />}
-    {data.calendars.length > 0 && <label className="studio-year">{t('Season')}
-      <select value={calendar?.year ?? ''} disabled={pending} onChange={event => selectYear(Number(event.target.value))}>
-        {data.calendars.map(c => <option key={c.year} value={c.year}>{c.year} · {t(calendarStatus(c))}</option>)}
+    {creatingSeason && <form className="studio-form create-form" onSubmit={async event => {
+      event.preventDefault();
+      if (await addSeason(credentialFields(event.currentTarget))) setCreatingSeason(false);
+    }}>
+      <label>{t('Year')}<input type="number" min="1900" max="9999" name="year" defaultValue={suggestedYear} required /></label>
+      <SubmitButton action="create-season" className="primary-button compact">{t('Create season')}</SubmitButton>
+    </form>}
+    {data.seasons.length > 0 && <label className="studio-year">{t('Season')}
+      <select value={year ?? ''} disabled={pending} onChange={event => { setCreatingCalendar(false); selectYear(Number(event.target.value)); }}>
+        <option value="" disabled>{t('Choose season')}</option>
+        {data.seasons.map(value => <option key={value} value={value}>{value}</option>)}
       </select>
     </label>}
+    {calendars.length > 0 && <>
+      <div className="nav-heading"><h3>{t('Calendars')}</h3>
+        <button type="button" className="icon-btn" onClick={() => setCreatingCalendar(!creatingCalendar)}
+          aria-label={t('Add calendar to this season')} aria-expanded={creatingCalendar}><Plus size={18} /></button>
+      </div>
+      {creatingCalendar && <CreateCalendarForm key={year} compact year={year}
+        create={async body => { if (await create(body)) setCreatingCalendar(false); }} />}
+      <label className="studio-year">{t('Calendar')}
+        <select value={calendar?.id ?? ''} disabled={pending} onChange={event => selectCalendar(event.target.value)}>
+          <option value="" disabled>{t('Choose calendar')}</option>
+          {calendars.map(item => <option key={item.id} value={item.id}>{field(item, 'title')} · {t(calendarStatus(item))}</option>)}
+        </select>
+      </label>
+    </>}
     {calendar && <>
       <button className={'studio-tab ' + (selection === 'settings' ? 'selected' : '')} onClick={() => select('settings')} type="button"><Settings2 size={17} /> {t('Season settings')}</button>
-      <h3 className="door-grid-title">{t('December doors')} <span>{t('{count} / 24 ready', { count: calendar.doors.filter(ready).length })}</span></h3>
+      <h3 className="door-grid-title">{t('Doors')} <span>{t('{ready} / {total} ready', { ready: calendar.doors.filter(ready).length, total: calendar.doorCount })}</span></h3>
       <div className="studio-door-grid">
         {calendar.doors.map(door => <button key={door.day} type="button" className={selection === door.day ? 'selected' : ''}
           aria-label={t('Edit door {day}, {status}', { day: door.day, status: t(ready(door) ? 'complete' : 'incomplete') })}
@@ -513,6 +552,7 @@ export default function Admin() {
   const [session, setSession] = useState(null);
   const [data, setData] = useState(null);
   const [year, setYear] = useState(null);
+  const [calendarId, setCalendarId] = useState(null);
   const [selection, setSelection] = useState('settings');
   const [message, setMessage] = useState(null);
   const [operation, setOperation] = useState(null);
@@ -542,8 +582,12 @@ export default function Admin() {
     const controller = new AbortController();
     api('editor', { signal: controller.signal }).then(editor => {
       setData(editor);
-      const requestedYear = Number(new URLSearchParams(location.search).get('year'));
-      setYear(previous => previous ?? editor.calendars.find(item => item.year === requestedYear)?.year ?? editor.calendars[0]?.year ?? null);
+      const request = new URLSearchParams(location.search);
+      const requested = editor.calendars.find(item => item.id === request.get('calendar'));
+      const requestedYear = Number(request.get('year'));
+      const season = requested?.year ?? (editor.seasons.includes(requestedYear) ? requestedYear : editor.seasons[0]) ?? null;
+      setYear(previous => previous ?? season);
+      setCalendarId(previous => previous ?? requested?.id ?? editor.calendars.find(item => item.year === season)?.id ?? null);
     }).catch(error => { if (!controller.signal.aborted) setMessage({ error: error.message }); });
     return () => controller.abort();
   }, [email, temporary, loadKey]);
@@ -585,6 +629,7 @@ export default function Admin() {
         } else {
           setData(null);
           setYear(null);
+          setCalendarId(null);
           setSelection('settings');
           setDirty(false);
         }
@@ -594,21 +639,40 @@ export default function Admin() {
       if (action === 'logout') {
         setData(null);
         setYear(null);
+        setCalendarId(null);
         setSelection('settings');
         setDirty(false);
       }
       if (result.calendar) {
         setData(previous => ({
-          ...previous, calendars: [...previous.calendars.filter(item => item.year !== result.calendar.year), result.calendar].sort((a, b) => b.year - a.year),
+          ...previous,
+          seasons: Array.from(new Set([...previous.seasons, result.calendar.year])).sort((a, b) => b - a),
+          calendars: [...previous.calendars.filter(item => item.id !== result.calendar.id), result.calendar].sort((a, b) => b.year - a.year || a.title.localeCompare(b.title)),
         }));
         setDirty(false);
         if (action === 'create-calendar') {
           setYear(result.calendar.year);
+          setCalendarId(result.calendar.id);
+          updateStudioRoute(result.calendar.year, result.calendar.id);
           setSelection('settings');
         } else if (next) {
           setSelection(Number(body.get('day')) + 1);
         }
         setMessage({ text: action === 'create-calendar' ? 'Calendar created.' : action === 'save-door' ? 'Door saved.' : 'Season saved.' });
+      }
+      if (result.season) {
+        setData(previous => ({ ...previous, seasons: Array.from(new Set([...previous.seasons, result.season])).sort((a, b) => b - a) }));
+        const existing = data.calendars.find(item => item.year === result.season)?.id ?? null;
+        setYear(result.season);
+        setCalendarId(existing);
+        updateStudioRoute(result.season, existing);
+        setDirty(false);
+        setSelection('settings');
+        setMessage({ text: 'Season created.' });
+      }
+      if ('featuredCalendar' in result) {
+        setData(previous => ({ ...previous, featuredCalendar: result.featuredCalendar }));
+        setMessage({ text: 'Homepage updated.' });
       }
       if (result.maintainer) {
         setData(previous => ({
@@ -647,19 +711,38 @@ export default function Admin() {
     setMessage(null);
   }
 
+  function updateStudioRoute(season, id) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('calendar', id); else url.searchParams.delete('calendar');
+    if (season) url.searchParams.set('year', season); else url.searchParams.delete('year');
+    history.replaceState(history.state, '', url);
+  }
+
   function selectYear(next) {
-    if (next === year || !canLeave()) return;
+    if (pending || next === year || !canLeave()) return;
+    const id = data.calendars.find(item => item.year === next)?.id ?? null;
     setDirty(false);
     setYear(next);
+    setCalendarId(id);
+    updateStudioRoute(next, id);
     setSelection('settings');
     setMessage(null);
   }
 
-  const calendar = data?.calendars.find(c => c.year === year);
+  function selectCalendar(next) {
+    if (pending || next === calendarId || !canLeave()) return;
+    setDirty(false);
+    setCalendarId(next);
+    updateStudioRoute(year, next);
+    setSelection('settings');
+    setMessage(null);
+  }
+
+  const calendar = data?.calendars.find(c => c.id === calendarId);
   const create = body => canLeave() ? run('create-calendar', body) : Promise.resolve(false);
   return <Operation.Provider value={operation}><div className="studio-page">
     <header className="site-header"><div className="shell header-inner">
-      <Brand />
+      <Brand event />
       <div className="header-controls">
         <a className="studio-back" href="./"><ChevronLeft size={17} /> {t('Calendar')}</a>
         {session?.account && <button className="header-sound" type="button" disabled={pending}
@@ -678,22 +761,23 @@ export default function Admin() {
         <div className="studio-title"><p className="eyebrow"><CalendarDays size={16} /> {t('ADVENT ADMINISTRATION')}</p>
           <h1>{t('Maintainer studio')}</h1></div>
         <div className="studio-layout">
-          <SeasonNavigation data={data} calendar={calendar} selection={selection} selectYear={selectYear}
-            select={nav} pending={pending} create={create} />
+          <SeasonNavigation data={data} year={year} calendar={calendar} selection={selection} selectYear={selectYear}
+            selectCalendar={selectCalendar} select={nav} pending={pending} create={create}
+            addSeason={body => canLeave() ? run('create-season', body) : Promise.resolve(false)} />
           {selection === 'team' ? <AccountPanel account={session.account} data={data} submit={run}
             emailAvailable={session.emailAvailable} /> :
             selection === 'moderation' ? <ModerationPanel calendars={data.moderation} submit={run} pending={pending} /> :
             selection === 'gifts' ? <SiteGifts key={data.defaultGiftRevision + ':' + loadKey} data={data} submit={run}
               flagDirty={() => setDirty(true)} /> :
             calendar ? typeof selection === 'number' ?
-              <DoorEditor key={calendar.year + ':' + selection + ':' + calendar.doors[selection - 1].revision + ':' + loadKey}
+              <DoorEditor key={calendar.id + ':' + selection + ':' + calendar.doors[selection - 1].revision + ':' + loadKey}
                 calendar={calendar} day={selection} submit={run} flagDirty={() => setDirty(true)} /> :
-              <CalendarSettings key={calendar.year + ':' + calendar.revision + ':' + loadKey} calendar={calendar} submit={run}
-                dirty={dirty} flagDirty={() => setDirty(true)} maxUpload={data.maxUpload} />
+              <CalendarSettings key={calendar.id + ':' + calendar.revision + ':' + loadKey} calendar={calendar} submit={run}
+                dirty={dirty} flagDirty={() => setDirty(true)} maxUpload={data.maxUpload}
+                canFeature={'featuredCalendar' in data} featured={data.featuredCalendar === calendar.id} />
               : <section className="panel editor-panel">
-                <div className="panel-heading"><h2>{t('Create your first calendar')}</h2></div>
-                <p className="first-calendar-help">{t('Choose a year and a name. You can add a cover and surprises after creating your calendar.')}</p>
-                <CreateCalendarForm year={new Date().getFullYear()} create={create} />
+                <div className="panel-heading"><h2>{t(year ? 'Create a calendar for {year}' : 'Create your first calendar', { year })}</h2></div>
+                <CreateCalendarForm key={year ?? 'first'} year={year ?? new Date().getFullYear()} chooseYear={!year} create={create} />
               </section>}
         </div>
       </>}

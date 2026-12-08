@@ -13,14 +13,19 @@ try {
     if (!in_array($slot, ['cover', 'music', 'image', 'extra'], true)) {
         throw new RequestError(404, 'Media unavailable.');
     }
-    $day = in_array($slot, ['image', 'extra'], true) ? integer($_GET['day'] ?? null, 1, 24) : 0;
+    $day = in_array($slot, ['image', 'extra'], true) ? integer($_GET['day'] ?? null, 1, MAX_CALENDAR_DOORS) : 0;
     $read = static function (array $state) use ($slot, $day) {
         $calendar = requestedCalendar($state, $_GET);
-        if (!$calendar) {
+        if (!$calendar || $day > calendarCount($calendar)) {
             throw new RequestError(404, 'Media unavailable.');
         }
-        $accessible = calendarIsPublic($calendar)
-            && (!$day || $day <= unlockedThrough($calendar['year'], calendarDate($calendar)));
+        $accessible = calendarIsPublic($calendar);
+        if ($accessible && $day) {
+            $schedule = readEventSchedule($calendar);
+            $status = publicDoorStatus($calendar, $schedule, $day, calendarDate($calendar));
+            $accessible = $status === 'available' || ($status === 'closed'
+                && canRevisitDoor($state, $calendar, $schedule, $day, $_GET['receipt'] ?? null));
+        }
         $account = sessionAccount($state);
         if (!$accessible && (!$account || $account['temporary'] || accountWorkspace($account) !== calendarWorkspace($calendar))) {
             return null;

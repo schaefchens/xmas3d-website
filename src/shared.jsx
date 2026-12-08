@@ -1,11 +1,11 @@
-import { Snowflake } from 'lucide-react';
+import { CalendarDays, Snowflake } from 'lucide-react';
 import { useLanguage } from './i18n';
 
-export function Brand({ href = './' }) {
+export function Brand({ href = './', event = false }) {
   const { t } = useLanguage();
-  return <a className="brand" href={href} aria-label={t('December After Dark home')}>
-    <span className="brand-mark"><Snowflake size={20} strokeWidth={1.55} /></span>
-    <span><span className="brand-title">December</span><span className="brand-sub">AFTER DARK</span></span>
+  return <a className="brand" href={href} aria-label={t(event ? 'Calendar home' : 'December After Dark home')}>
+    <span className="brand-mark">{event ? <CalendarDays size={20} strokeWidth={1.55} /> : <Snowflake size={20} strokeWidth={1.55} />}</span>
+    <span><span className="brand-title">{event ? t('Surprise') : 'December'}</span><span className="brand-sub">{event ? t('CALENDARS') : 'AFTER DARK'}</span></span>
   </a>;
 }
 

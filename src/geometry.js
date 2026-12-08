@@ -23,8 +23,8 @@ function randomForYear(year) {
 const scatterGap = 0.11;
 const doorScale = { 'extra-small': 0.53, small: 0.65, medium: 0.86, large: 1.12, 'extra-large': 1.18 };
 
-function chooseDoorScales(random, sizes) {
-  return Array.from({ length: gridOrder.length }, (_, index) => {
+function chooseDoorScales(random, sizes, count) {
+  return Array.from({ length: count }, (_, index) => {
     const varied = 0.65 + random() * 0.47;
     const size = sizes[index];
     return Object.hasOwn(doorScale, size) ? doorScale[size] : varied;
@@ -32,7 +32,17 @@ function chooseDoorScales(random, sizes) {
 }
 
 function gridDoors(scales, random) {
-  return grid.map(cell => {
+  const count = scales.length;
+  const columns = Math.ceil(Math.sqrt(count * 1.5));
+  const rows = Math.ceil(count / columns);
+  const width = board.innerWidth / columns;
+  const height = board.innerHeight / rows;
+  const cells = count === 24 ? grid : scales.map((_, index) => ({
+    day: index + 1, width, height,
+    x: (index % columns - (columns - 1) / 2) * width,
+    y: ((rows - 1) / 2 - Math.floor(index / columns)) * height,
+  }));
+  return cells.map(cell => {
     const scale = 0.84 * scales[cell.day - 1];
     // A jittered fallback keeps the doors safely inside their cells.
     const wiggle = random ? (1 - scale) * 0.88 : 0;
@@ -44,8 +54,8 @@ function gridDoors(scales, random) {
   });
 }
 
-function placeDoors(random, requests, scale) {
-  const doors = [];
+function placeDoors(random, requests, scale, dimensions = board, fixed = []) {
+  const doors = [...fixed];
   for (const request of requests) {
     const { day } = request;
     const width = request.width * scale;
@@ -53,8 +63,8 @@ function placeDoors(random, requests, scale) {
     let best;
     let bestScore = -Infinity;
     for (let attempt = 0; attempt < 160; attempt++) {
-      const x = (random() - 0.5) * (board.innerWidth - width);
-      const y = (random() - 0.5) * (board.innerHeight - height);
+      const x = (random() - 0.5) * (dimensions.innerWidth - width);
+      const y = (random() - 0.5) * (dimensions.innerHeight - height);
       let clearance = Infinity;
       for (const other of doors) {
         const horizontal = Math.abs(other.x - x) - (other.width + width) / 2;
@@ -86,13 +96,48 @@ function scatter(random, scales) {
   return gridDoors(scales, random);
 }
 
-export function doorsForLayout(year, layout, orientation, sizes = []) {
+function manualDoors(automatic, positions, dimensions, random) {
+  const fixed = [];
+  const placed = automatic.filter(door => positions[door.day - 1]).map(door => {
+    const position = positions[door.day - 1];
+    const limit = (value, size) => Math.min(size / 2 - .15, Math.max(-size / 2 + .15, value));
+    return {
+      ...door,
+      x: limit((position.x / 100 - .5) * dimensions.width, dimensions.width),
+      y: limit((.5 - position.y / 100) * dimensions.height, dimensions.height),
+    };
+  });
+  if (!placed.length) return automatic;
+  for (const door of placed) {
+    let scale = Math.min(1, (dimensions.width - 2 * Math.abs(door.x)) / door.width,
+      (dimensions.height - 2 * Math.abs(door.y)) / door.height);
+    for (const other of placed) {
+      if (other === door) continue;
+      const separation = Math.max(
+        2 * Math.abs(other.x - door.x) / (door.width + other.width),
+        2 * Math.abs(other.y - door.y) / (door.height + other.height),
+      );
+      scale = Math.min(scale, .88 * separation);
+    }
+    fixed.push({ ...door, width: door.width * scale, height: door.height * scale });
+  }
+  const remaining = automatic.filter(door => !positions[door.day - 1]);
+  for (const scale of [1, .84, .68, .52, .35, .2]) {
+    const placed = placeDoors(random, remaining, scale, dimensions, fixed);
+    if (placed) return placed;
+  }
+  return automatic;
+}
+
+export function doorsForLayout(year, layout, orientation, sizes = [], count = 24, positions = [], shape = 'rectangle') {
   const random = randomForYear(year);
-  const scales = chooseDoorScales(random, sizes);
+  const scales = chooseDoorScales(random, sizes, count);
   const doors = layout === 'grid' ? gridDoors(scales) : scatter(random, scales);
-  return orientation === 'portrait' ? doors.map(({ day, x, y, width, height }) => ({
+  let oriented = orientation === 'portrait' ? doors.map(({ day, x, y, width, height }) => ({
     day, x: -y, y: x, width: height, height: width,
   })) : doors;
+  if (shape === 'egg') oriented = oriented.map(door => ({ ...door, width: Math.min(door.width, door.height * .76) }));
+  return positions.length ? manualDoors(oriented, positions, boardDimensions(orientation), random) : oriented;
 }
 
 export function doorBounds({ x, y, width, height }) {

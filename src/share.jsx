@@ -46,7 +46,7 @@ function drawSnowflake(context, x, y) {
   context.restore();
 }
 
-async function makeStatusImage({ cover, title, year, orientation }, url, t = text => text) {
+async function makeStatusImage({ cover, title, year, orientation, design }, url, t = text => text) {
   const picture = new Image();
   picture.src = cover;
   await Promise.all([
@@ -85,10 +85,10 @@ async function makeStatusImage({ cover, title, year, orientation }, url, t = tex
 
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  drawSnowflake(context, 540, 264);
+  if (design?.theme === 'christmas') drawSnowflake(context, 540, 264);
   context.fillStyle = '#bedbf8';
   context.font = '650 29px Inter, sans-serif';
-  context.fillText(t('ADVENT CALENDAR') + '  ·  ' + year, 540, 347, 840);
+  context.fillText(t(design?.theme === 'christmas' ? 'ADVENT CALENDAR' : 'EVENT CALENDAR') + '  ·  ' + year, 540, 347, 840);
 
   context.fillStyle = '#fff5e0';
   context.font = '550 94px "Source Serif 4", Georgia, serif';
@@ -112,7 +112,7 @@ async function makeStatusImage({ cover, title, year, orientation }, url, t = tex
 
   context.fillStyle = '#fff5e0';
   context.font = '520 56px "Source Serif 4", Georgia, serif';
-  context.fillText(t('A new surprise every December day'), 540, 1369 + offset, 870);
+  context.fillText(t(design?.theme === 'christmas' ? 'A new surprise every December day' : 'Discover the surprises'), 540, 1369 + offset, 870);
   context.strokeStyle = '#6284a8';
   context.fillStyle = '#182a44';
   context.lineWidth = 2;
@@ -188,7 +188,7 @@ export function ShareCalendar({ calendar, onClose }) {
     <div className="share-panel">
       <button type="button" className="icon-btn share-close" aria-label={t('Close sharing')} onClick={onClose} autoFocus><X size={19} /></button>
       <div className="share-information">
-        <h2 id="share-title">{t('Share the {year} calendar', { year: calendar.year })}</h2>
+        <h2 id="share-title">{t('Share calendar')}</h2>
         <div className="share-section">
           <h3>{t('WhatsApp link')}</h3>
           <p>{t('Send the calendar with its cover preview in a chat or group.')}</p>

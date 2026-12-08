@@ -54,10 +54,13 @@ function emptyCalendar(int $year, string $title, string $workspace = 'main'): ar
         'musicPlayback' => 'repeat',
         'effects' => CALENDAR_EFFECTS,
         'revision' => 0,
-        'doors' => array_fill(1, 24, [
-            'title' => '', 'text' => '', 'image' => null, 'extra' => null, 'youtube' => '', 'revision' => 0,
-        ]),
+        'doors' => array_fill(1, 24, emptyDoor()),
     ];
+}
+
+function emptyDoor(): array
+{
+    return ['title' => '', 'text' => '', 'image' => null, 'extra' => null, 'youtube' => '', 'revision' => 0];
 }
 
 function demoAsset(string $name, string $type): array
@@ -94,8 +97,8 @@ function calendarGiftReceivers(array $calendar): array
 {
     $list = $calendar['giftReceivers'] ?? [];
     // The original demo prefilled a single receiver. Let that unedited list inherit the site defaults.
-    if (empty($calendar['giftReceiversCustomized']) && calendarWorkspace($calendar) === 'main'
-        && $calendar['year'] === 2026 && $list === [standardGiftReceivers()[0]]) {
+    if (empty($calendar['giftReceiversCustomized']) && calendarId($calendar) === 'main-2026'
+        && $list === [standardGiftReceivers()[0]]) {
         return [];
     }
     return $list;
@@ -126,7 +129,15 @@ function initialData(): array
 
 function readState(): array
 {
-    return accessState(static fn (array $state) => $state);
+    $state = accessState(static fn (array $state) => $state);
+    if (empty($state['eventDemosInstalled']) && settings()['seed_demo'] && isset($state['calendars'][2026])
+        && function_exists('eventDemoAssetsAvailable') && eventDemoAssetsAvailable()) {
+        return accessState(static function (array &$latest) {
+            installEventDemos($latest);
+            return $latest;
+        }, true);
+    }
+    return $state;
 }
 
 function accessState(callable $work, bool $write = false): mixed
@@ -175,18 +186,6 @@ function calendarDate(array $calendar): DateTimeImmutable
     return new DateTimeImmutable('now', new DateTimeZone($calendar['timezone']));
 }
 
-function unlockedThrough(int $year, DateTimeImmutable $now): int
-{
-    $currentYear = (int) $now->format('Y');
-    if ($year < $currentYear) {
-        return 24;
-    }
-    if ($year > $currentYear || $now->format('n') !== '12') {
-        return 0;
-    }
-    return min(24, (int) $now->format('j'));
-}
-
 function calendarWorkspace(array $calendar): string
 {
     return $calendar['workspace'] ?? 'main';
@@ -197,14 +196,22 @@ function accountWorkspace(array $account): string
     return $account['workspace'] ?? 'main';
 }
 
-function calendarKey(string $workspace, int $year): int|string
+function calendarKey(string $workspace, int $year, ?string $edition = null): int|string
 {
+    if ($edition !== null) return "$workspace-$year-$edition";
     return $workspace === 'main' ? $year : "$workspace-$year";
 }
 
 function calendarId(array $calendar): string
 {
-    return calendarWorkspace($calendar) . '-' . $calendar['year'];
+    $workspace = calendarWorkspace($calendar);
+    $year = $calendar['year'];
+    return isset($calendar['edition']) ? "$workspace-$year-" . $calendar['edition'] : "$workspace-$year";
+}
+
+function calendarRecordKey(array $calendar): int|string
+{
+    return calendarKey(calendarWorkspace($calendar), $calendar['year'], $calendar['edition'] ?? null);
 }
 
 function calendarUrl(array $calendar): string
@@ -214,16 +221,17 @@ function calendarUrl(array $calendar): string
 
 function calendarQuery(array $calendar): array
 {
-    return calendarWorkspace($calendar) === 'main' ? ['year' => $calendar['year']] : ['calendar' => calendarId($calendar)];
+    return calendarWorkspace($calendar) === 'main' && !isset($calendar['edition'])
+        ? ['year' => $calendar['year']] : ['calendar' => calendarId($calendar)];
 }
 
 function requestedCalendar(array $state, array $query): ?array
 {
     if (isset($query['calendar'])) {
-        if (!is_string($query['calendar']) || !preg_match('/^(main|[a-f0-9]{24})-([1-9][0-9]{3})$/D', $query['calendar'], $id)) {
+        if (!is_string($query['calendar']) || !preg_match('/^(main|[a-f0-9]{24})-([1-9][0-9]{3})(?:-([a-f0-9]{12}))?$/D', $query['calendar'], $id)) {
             return null;
         }
-        return $state['calendars'][calendarKey($id[1], (int) $id[2])] ?? null;
+        return $state['calendars'][calendarKey($id[1], (int) $id[2], $id[3] ?? null)] ?? null;
     }
     $year = integer($query['year'] ?? null, 1900, 9999);
     return $state['calendars'][$year] ?? null;
@@ -250,7 +258,7 @@ function requestedPreviewCalendar(array $state, array $query): array
     return $calendar;
 }
 
-function mediaUrl(array $calendar, string $slot, int $day = 0): ?string
+function mediaUrl(array $calendar, string $slot, int $day = 0, ?string $receipt = null): ?string
 {
     $asset = $day ? $calendar['doors'][$day][$slot] : $calendar[$slot];
     if ($asset === null) {
@@ -259,6 +267,7 @@ function mediaUrl(array $calendar, string $slot, int $day = 0): ?string
     return 'media.php?' . http_build_query(calendarQuery($calendar) + [
         'slot' => $slot,
         'day' => $day ?: null, 'v' => substr(hash('sha256', $asset['file']), 0, 12),
+        'receipt' => $receipt,
     ]);
 }
 
@@ -273,11 +282,11 @@ function shareImageUrl(array $calendar): ?string
     ]);
 }
 
-function doorView(array $calendar, int $day): array
+function doorView(array $calendar, int $day, ?string $receipt = null): array
 {
     $door = $calendar['doors'][$day];
     $demo = [];
-    if (calendarWorkspace($calendar) === 'main' && $calendar['year'] === 2026 && (!isset($door['titleDe']) || !isset($door['textDe']))) {
+    if (calendarId($calendar) === 'main-2026' && $day <= 24 && (!isset($door['titleDe']) || !isset($door['textDe']))) {
         static $original, $german;
         $original ??= require __DIR__ . '/demo/messages.php';
         $german ??= require __DIR__ . '/demo/messages-de.php';
@@ -292,8 +301,8 @@ function doorView(array $calendar, int $day): array
         'size' => $door['size'] ?? 'random',
         'mediaFormat' => $door['mediaFormat'] ?? 'auto',
         'link' => $door['link'] ?? '',
-        'image' => mediaUrl($calendar, 'image', $day),
-        'extra' => mediaUrl($calendar, 'extra', $day),
+        'image' => mediaUrl($calendar, 'image', $day, $receipt),
+        'extra' => mediaUrl($calendar, 'extra', $day, $receipt),
         'extraType' => $door['extra']['type'] ?? null,
         'youtube' => $door['youtube'],
     ];
@@ -302,7 +311,7 @@ function doorView(array $calendar, int $day): array
 function calendarView(array $calendar): array
 {
     $date = calendarDate($calendar);
-    $unlock = unlockedThrough($calendar['year'], $date);
+    $doors = activeDoors($calendar);
     return [
         'id' => calendarId($calendar), 'url' => calendarUrl($calendar),
         'year' => $calendar['year'], 'title' => $calendar['title'], 'description' => $calendar['description'],
@@ -317,23 +326,29 @@ function calendarView(array $calendar): array
         'layout' => $calendar['layout'] ?? 'scattered',
         'orientation' => $calendar['orientation'] ?? 'landscape',
         'viewerMode' => $calendar['viewerMode'] ?? 'optional',
-        'doorSizes' => array_values(array_map(static fn ($door) => $door['size'] ?? 'random', $calendar['doors'])),
+        'doorCount' => calendarCount($calendar), 'design' => calendarDesign($calendar),
+        'doorSizes' => array_values(array_map(static fn ($door) => $door['size'] ?? 'random', $doors)),
+        'doorLabels' => array_values(array_map(static fn ($door) => $door['label'] ?? '', $doors)),
+        'doorPositions' => array_values(array_map(static fn ($door) => $door['position'] ?? null, $doors)),
+        'hiddenDoors' => array_keys(array_filter($doors, static fn ($door, $day) => $door['huntHidden'] ?? ($day % 2 === 0), ARRAY_FILTER_USE_BOTH)),
         'cover' => mediaUrl($calendar, 'cover'), 'music' => mediaUrl($calendar, 'music'),
         'musicPlayback' => $calendar['musicPlayback'] ?? 'repeat',
         'effects' => ($calendar['effects'] ?? []) + CALENDAR_EFFECTS,
         'shareImage' => shareImageUrl($calendar),
-        'today' => $date->format('Y-m-d'), 'unlockedThrough' => $unlock,
-    ];
+        'today' => $date->format('Y-m-d'), 'timezone' => $calendar['timezone'],
+    ] + calendarAvailability($calendar, $date);
 }
 
 function collectionView(array $state, array $query): array
 {
     if (isCalendarPreview($query)) {
         $calendar = requestedPreviewCalendar($state, $query);
-        $unfinished = array_keys(array_filter($calendar['doors'], static fn ($door) => !readyDoor($door)));
+        $unfinished = array_keys(array_filter(activeDoors($calendar), static fn ($door) => !readyDoor($door)));
+        $days = range(1, calendarCount($calendar));
         return [
             'calendar' => array_replace(calendarView($calendar), [
-                'unlockedThrough' => 24, 'unfinishedDoors' => $unfinished, 'shareImage' => null,
+                'availableDays' => array_values(array_diff($days, $unfinished)), 'unlockedThrough' => calendarCount($calendar),
+                'isClosed' => false, 'unfinishedDoors' => $unfinished, 'shareImage' => null,
             ]),
             'seasons' => [],
         ];
@@ -347,17 +362,20 @@ function collectionView(array $state, array $query): array
     $public = [];
     foreach ($state['calendars'] as $calendar) {
         if (calendarWorkspace($calendar) === $workspace && calendarIsPublic($calendar)) {
-            $public[$calendar['year']] = $calendar;
+            $public[calendarId($calendar)] = $calendar;
         }
     }
-    krsort($public, SORT_NUMERIC);
+    uasort($public, static fn ($a, $b) => $b['year'] <=> $a['year'] ?: strcasecmp($a['title'], $b['title']));
     $currentYear = (int) (new DateTimeImmutable('now', new DateTimeZone(settings()['timezone'])))->format('Y');
-    $previous = array_filter(array_keys($public), static fn ($value) => $value <= $currentYear);
-    $default = $public[$currentYear] ?? $public[reset($previous)] ?? ($public ? end($public) : null);
+    $previous = array_filter($public, static fn ($calendar) => $calendar['year'] <= $currentYear);
+    $featured = $workspace === 'main' ? ($state['featuredCalendar'] ?? '') : '';
+    $default = $public[$featured] ?? $public['main-' . $currentYear] ?? (reset($previous) ?: (end($public) ?: null));
     $selected ??= $default;
     return [
         'calendar' => $selected === null ? null : calendarView($selected),
-        'seasons' => array_values(array_map(static fn ($c) => ['year' => $c['year'], 'url' => calendarUrl($c)], $public)),
+        'seasons' => array_values(array_map(static fn ($c) => [
+            'id' => calendarId($c), 'year' => $c['year'], 'title' => $c['title'], 'titleDe' => $c['titleDe'] ?? '', 'url' => calendarUrl($c),
+        ], $public)),
     ];
 }
 
@@ -368,8 +386,14 @@ function editingView(array $calendar): array
         'published' => $calendar['published'], 'moderated' => !empty($calendar['moderated']), 'timezone' => $calendar['timezone'],
         'giftReceivers' => calendarGiftReceivers($calendar),
         'doorTextLimit' => DOOR_TEXT_LIMIT,
+        'maxDoors' => MAX_CALENDAR_DOORS, 'schedule' => calendarSchedule($calendar),
         'revision' => $calendar['revision'],
-        'doors' => array_map(static fn ($day) => doorView($calendar, $day) + ['revision' => $calendar['doors'][$day]['revision']], range(1, 24)),
+        'doors' => array_map(static fn ($day) => doorView($calendar, $day) + [
+            'revision' => $calendar['doors'][$day]['revision'],
+            'label' => $calendar['doors'][$day]['label'] ?? '', 'position' => $calendar['doors'][$day]['position'] ?? null,
+            'huntHidden' => $calendar['doors'][$day]['huntHidden'] ?? ($day % 2 === 0),
+            'opensAt' => $calendar['doors'][$day]['opensAt'] ?? '',
+        ], range(1, calendarCount($calendar))),
     ];
 }
 

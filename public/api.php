@@ -10,22 +10,33 @@ try {
         respond(collectionView(readState(), $_GET));
     }
     if ($method === 'GET' && $action === 'door') {
-        $day = integer($_GET['day'] ?? null, 1, 24);
         $state = readState();
         $preview = isCalendarPreview($_GET);
         $calendar = $preview ? requestedPreviewCalendar($state, $_GET) : requestedCalendar($state, $_GET);
         if (!$preview && !calendarIsPublic($calendar)) {
             throw new RequestError(404, 'This calendar is unavailable.');
         }
+        $day = integer($_GET['day'] ?? null, 1, calendarCount($calendar));
         $year = $calendar['year'];
         if ($preview && !readyDoor($calendar['doors'][$day])) {
             throw new RequestError(409, 'This door is still being set up.');
         }
-        if (!$preview && $day > unlockedThrough($year, calendarDate($calendar))) {
-            throw new RequestError(423, "This door opens on December $day, $year.");
+        $receipt = null;
+        if (!$preview) {
+            $schedule = readEventSchedule($calendar);
+            $status = publicDoorStatus($calendar, $schedule, $day, calendarDate($calendar));
+            if ($status === 'closed' && !canRevisitDoor($state, $calendar, $schedule, $day, $_GET['receipt'] ?? null)) {
+                throw new RequestError(423, 'This event has closed.');
+            }
+            if ($status === 'locked') {
+                $message = $schedule['mode'] === 'daily' && $schedule['start'] === defaultCalendarStart($year)
+                    ? "This door opens on December $day, $year." : 'This door is not available yet.';
+                throw new RequestError(423, $message);
+            }
+            $receipt = issueEventReceipt($state, $calendar, $day);
         }
         $receivers = calendarGiftReceivers($calendar) ?: defaultGiftReceivers($state);
-        respond(['door' => doorView($calendar, $day) + ['giftReceiver' => $receivers[array_rand($receivers)]]]);
+        respond(['door' => doorView($calendar, $day, $receipt) + ['giftReceiver' => $receivers[array_rand($receivers)]], 'receipt' => $receipt]);
     }
     startSession();
     if ($method === 'GET') {
@@ -83,10 +94,13 @@ try {
         session_write_close();
         respond(saveCalendar($action, $body));
     }
+    if ($action === 'create-season') {
+        respond(createSeason($body));
+    }
     if (in_array($action, ['add-maintainer', 'reset-maintainer', 'change-password'], true)) {
         respond(updateAccount($action, $body));
     }
-    if (in_array($action, ['moderate-calendar', 'save-default-gifts'], true)) {
+    if (in_array($action, ['moderate-calendar', 'save-default-gifts', 'feature-calendar'], true)) {
         respond(updateSite($action, $body));
     }
     throw new RequestError(404, 'This action is unavailable.');

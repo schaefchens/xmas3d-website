@@ -50,8 +50,8 @@ $german = $language === 'de';
 $title = $admin ? ($german ? 'Kalenderverwaltung' : 'Maintainer studio')
     : (($german ? $calendar['titleDe'] ?? '' : '') ?: ($calendar['title'] ?? 'December After Dark'));
 $description = (($german ? $calendar['descriptionDe'] ?? '' : '') ?: ($calendar['description'] ?? ''))
-    ?: ($german ? 'Ein Adventskalender mit einer neuen Überraschung an jedem Tag bis Weihnachten.'
-        : 'A Christmas Advent calendar with a new surprise every day.');
+    ?: ($german ? 'Entdecke die Überraschungen in diesem interaktiven Kalender.'
+        : 'Discover the surprises in this interactive calendar.');
 $share = null;
 if (!empty($calendar['shareImage']) && preg_match('/^[a-z0-9.-]+(?::[0-9]+)?$/iD', $_SERVER['HTTP_HOST'] ?? '')) {
     $scheme = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
