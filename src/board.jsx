@@ -4,6 +4,7 @@ import { boardDimensions, doorsForLayout } from './geometry';
 import { doorStatus } from './door-numbers';
 import { rewardImage } from './door-media';
 import { useLanguage } from './i18n';
+import { BackdropButton, MotionToggle, SceneVideo } from './shared';
 
 const baseline = { yaw: -5, pitch: 1.4 };
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -21,9 +22,30 @@ export function Snow({ ambient = false }) {
   </div>;
 }
 
-export function Board({ calendar, opened, available, doorName, active, onChoose, onOpen, onCancel, onThreshold, onOrbit, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView }) {
+const petalPaths = Array.from({ length: 18 }, (_, index) => {
+  const seed = index + 1;
+  const duration = 13 + (seed * 3.71) % 9;
+  const drift = (seed % 2 ? -1 : 1) * (18 + (seed * 6.27) % 29);
+  return {
+    '--x': 2 + (seed * 34.37) % 96 + '%',
+    '--size': 6 + (seed * 2.73) % 10 + 'px',
+    '--duration': duration + 's',
+    '--delay': -((seed * 6.23) % duration) + 's',
+    '--drift': drift + 'px',
+    '--flutter': 3.8 + (seed * .71) % 3 + 's',
+    '--opacity': .46 + (seed * .127) % .39,
+  };
+});
+
+function FallingPetals() {
+  return <div className="falling-petals" aria-hidden="true">
+    {petalPaths.map((style, index) => <i key={index} style={style} />)}
+  </div>;
+}
+
+export function Board({ calendar, opened, available, doorName, active, onChoose, onOpen, onCancel, onThreshold, onOrbit, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView, onShowBackdrop, coverVideo, videoPaused, videoPlaying, onVideoToggle, onVideoPlaybackChange }) {
   const { t } = useLanguage();
-  const { snow = true, lighting = true, sparkles = true } = calendar.effects ?? {};
+  const { snow = true, petals = false, lighting = true, sparkles = true } = calendar.effects ?? {};
   const canvas = useRef(null);
   const markers = useRef(new Map());
   const controls = useRef({ ...baseline, gesture: 0 });
@@ -51,7 +73,7 @@ export function Board({ calendar, opened, available, doorName, active, onChoose,
     (visibility === 'hidden' || (visibility === 'mixed' && calendar.hiddenDoors?.includes(day))) && !opened.has(day) && !discovered.has(day)));
   const masked = new Set(visibility === 'labels' ? doors.map(cell => cell.day).filter(day => !opened.has(day) && shownLabel !== day) : []);
   Object.assign(controls.current, {
-    opened, active, reduced, available, hidden, masked, shape, labels: calendar.doorLabels ?? [],
+    opened, active, reduced, available, hidden, masked, shape, coverVideo, labels: calendar.doorLabels ?? [],
     reward: sceneReward, unfinishedDoors: calendar.unfinishedDoors, animatedLighting: lighting,
   });
 
@@ -243,6 +265,8 @@ export function Board({ calendar, opened, available, doorName, active, onChoose,
         '--cover': coverUrl ? 'url("' + coverUrl + '")' : 'none',
       }}>
         {calendar.cover && <img src={calendar.cover} alt="" draggable="false" />}
+        {calendar.coverVideo && !reduced && <SceneVideo key={calendar.coverVideo} src={calendar.coverVideo} videoRef={coverVideo}
+          playOnMount={!videoPaused} onPlaybackChange={onVideoPlaybackChange} />}
         {cell && <div className="flat-window" style={{
           left: focusedLeft + '%', top: focusedTop + '%',
           width: 100 * cropWidth + '%', height: 100 * cropHeight + '%',
@@ -258,6 +282,7 @@ export function Board({ calendar, opened, available, doorName, active, onChoose,
       </div>
       <canvas id="calendar-canvas" ref={canvas} aria-hidden="true" />
       {snow && <Snow />}
+      {petals && !reduced && <FallingPetals />}
       {hold && <div className="hunt-hold" aria-hidden="true" style={{ left: hold.x, top: hold.y }}>
         <svg viewBox="0 0 42 42"><circle cx="21" cy="21" r="18" /><circle cx="21" cy="21" r="18" pathLength="100" /></svg>
       </div>}
@@ -316,6 +341,8 @@ export function Board({ calendar, opened, available, doorName, active, onChoose,
           <span><LockKeyhole size={12} />{t('Locked')}</span>}
       </span>
       <div className="stage-utility">
+        {onShowBackdrop && <BackdropButton onClick={onShowBackdrop} />}
+        {onVideoToggle && <MotionToggle paused={!videoPlaying} onToggle={onVideoToggle} />}
         <button className="icon-btn reset-view" type="button" aria-label={t('Reset camera view')} title={t('Reset camera view')} onClick={() => {
           if (active) onCancel();
           orbit(baseline.yaw, baseline.pitch);

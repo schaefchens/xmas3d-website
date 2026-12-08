@@ -111,6 +111,39 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
     return surface(hinge, outline, rim, new Array(steps * 4).fill(0), ring);
   }
 
+  function artworkFrame(sourceWidth, sourceHeight, aspect, limit) {
+    const ratio = aspect || sourceWidth / sourceHeight;
+    const width = Math.min(limit, limit * ratio, Math.max(sourceWidth, sourceHeight * ratio));
+    const frame = document.createElement('canvas');
+    frame.width = Math.max(2, Math.round(width));
+    frame.height = Math.max(2, Math.round(width / ratio));
+    return frame;
+  }
+
+  function drawArtwork(frame, source, sourceWidth, sourceHeight, contain) {
+    const context = frame.getContext('2d');
+    const fit = contain ? Math.min : Math.max;
+    const scale = fit(frame.width / sourceWidth, frame.height / sourceHeight);
+    const drawWidth = sourceWidth * scale;
+    const drawHeight = sourceHeight * scale;
+    if (contain) {
+      context.fillStyle = '#141d2e';
+      context.fillRect(0, 0, frame.width, frame.height);
+    }
+    context.drawImage(source, (frame.width - drawWidth) / 2, (frame.height - drawHeight) / 2, drawWidth, drawHeight);
+  }
+
+  function artworkTexture(frame, mipmaps) {
+    const texture = new Texture(device, {
+      name: mipmaps ? 'Calendar artwork' : 'Animated calendar artwork',
+      width: frame.width, height: frame.height, format: PIXELFORMAT_SRGBA8,
+      addressU: ADDRESS_CLAMP_TO_EDGE, addressV: ADDRESS_CLAMP_TO_EDGE, anisotropy: mipmaps ? 4 : 1, mipmaps,
+    });
+    textures.add(texture);
+    texture.setSource(frame);
+    return texture;
+  }
+
   function loadArtwork(url, aspect, limit = 1536, contain = false) {
     return new Promise((resolve, reject) => {
       const source = new Image();
@@ -120,28 +153,9 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
           return;
         }
         try {
-          const frame = document.createElement('canvas');
-          const ratio = aspect || source.naturalWidth / source.naturalHeight;
-          const w = Math.min(limit, limit * ratio, Math.max(source.naturalWidth, source.naturalHeight * ratio));
-          frame.width = Math.max(2, Math.round(w));
-          frame.height = Math.max(2, Math.round(w / ratio));
-          const context = frame.getContext('2d');
-          const fit = contain ? Math.min : Math.max;
-          const scale = fit(frame.width / source.naturalWidth, frame.height / source.naturalHeight);
-          const drawWidth = source.naturalWidth * scale;
-          const drawHeight = source.naturalHeight * scale;
-          if (contain) {
-            context.fillStyle = '#141d2e';
-            context.fillRect(0, 0, frame.width, frame.height);
-          }
-          context.drawImage(source, (frame.width - drawWidth) / 2, (frame.height - drawHeight) / 2, drawWidth, drawHeight);
-          const texture = new Texture(device, {
-            name: 'Calendar artwork', width: frame.width, height: frame.height, format: PIXELFORMAT_SRGBA8,
-            addressU: ADDRESS_CLAMP_TO_EDGE, addressV: ADDRESS_CLAMP_TO_EDGE, anisotropy: 4, mipmaps: true,
-          });
-          textures.add(texture);
-          texture.setSource(frame);
-          resolve(texture);
+          const frame = artworkFrame(source.naturalWidth, source.naturalHeight, aspect, limit);
+          drawArtwork(frame, source, source.naturalWidth, source.naturalHeight, contain);
+          resolve(artworkTexture(frame, true));
         } catch (error) {
           reject(error);
         }
@@ -173,9 +187,11 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
   const crease = material({ emissive: new Color(0.52, 0.58, 0.66), useLighting: false, opacity: 0.44, blendType: BLEND_NORMAL, depthWrite: false });
   const hollow = material({ diffuse: new Color(0.027, 0.042, 0.072), emissive: new Color(0.026, 0.042, 0.068) });
   const paper = material({ diffuse: new Color(0.44, 0.235, 0.102), emissive: new Color(0.11, 0.057, 0.022) });
+  const whiteCover = new Color(1, 1, 1);
+  const stillCoverColor = cover ? whiteCover : new Color(0.14, 0.21, 0.30);
   const face = material({
     diffuse: new Color(0, 0, 0),
-    emissive: cover ? new Color(1, 1, 1) : new Color(0.14, 0.21, 0.30),
+    emissive: stillCoverColor,
     useLighting: false,
   });
   const inset = material({ emissive: new Color(0.31, 0.15, 0.051), useLighting: false });
@@ -256,6 +272,35 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
   const center = new Vec3();
   const edgePoint = new Vec3();
   const vertical = new Vec3();
+  let stillCover = null;
+  let motionTexture = null;
+  let motionFrame = null;
+  let previousVideo = null;
+  let previousVideoTime = -1;
+
+  function updateAnimatedCover(video) {
+    if (!video || video.paused || video.readyState < 2 || !video.videoWidth) {
+      if (motionTexture && face.emissiveMap === motionTexture) {
+        face.emissiveMap = stillCover;
+        face.emissive = stillCoverColor;
+        face.update();
+      }
+      return;
+    }
+    const currentTime = video.currentTime;
+    if (previousVideo === video && Math.abs(currentTime - previousVideoTime) < .035 && face.emissiveMap === motionTexture) return;
+    motionFrame ??= artworkFrame(video.videoWidth, video.videoHeight, width / height, 1024);
+    drawArtwork(motionFrame, video, video.videoWidth, video.videoHeight, false);
+    if (motionTexture) motionTexture.upload();
+    else motionTexture = artworkTexture(motionFrame, false);
+    previousVideo = video;
+    previousVideoTime = currentTime;
+    if (face.emissiveMap !== motionTexture) {
+      face.emissiveMap = motionTexture;
+      face.emissive = whiteCover;
+      face.update();
+    }
+  }
 
   function showSurpriseImage(panel, reward) {
     const url = rewardImage(reward);
@@ -311,6 +356,7 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
 
   function frame(dt) {
     const input = controls.current;
+    updateAnimatedCover(input.coverVideo?.current);
     const active = panelByDay.get(input.active);
     const step = input.reduced ? 1 : 1 - Math.exp(-7.3 * dt);
     const stretch = camera.camera.aspectRatio;
@@ -394,7 +440,8 @@ export async function makeScene(canvas, cover, dimensions, doors, controls, mark
       destroy();
       return null;
     }
-    face.emissiveMap = texture;
+    stillCover = texture;
+    face.emissiveMap = stillCover;
     face.update();
     canvas.addEventListener('webglcontextlost', signals.lost, { signal: abort });
     app.on('update', frame);

@@ -62,7 +62,7 @@ img { display: block; max-width: 100%; }
   overflow: hidden;
   pointer-events: none;
 }
-.calendar-world > img {
+.calendar-world > :is(img, .scene-video) {
   position: absolute;
   inset: -28px;
   width: calc(100% + 56px);
@@ -72,12 +72,15 @@ img { display: block; max-width: 100%; }
   transform: translate3d(var(--world-x, 0px), var(--world-y, 0px), 0);
   transition: transform .18s ease-out;
 }
+.scene-video { opacity: 0; pointer-events: none; }
+.scene-video.is-playing { opacity: 1; }
 .calendar-world::after {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, #090e1add, #090e1a94 45%, #090e1a45),
     linear-gradient(0deg, #090e1ad4, transparent 37%, transparent 73%, #090e1a91);
+  transition: opacity .32s ease;
 }
 .focus-view .calendar-world::after {
   background: radial-gradient(ellipse at center, #070b1226, #070b1289);
@@ -113,7 +116,7 @@ img { display: block; max-width: 100%; }
   opacity: .76;
 }
 @media (prefers-reduced-motion: reduce) {
-  .calendar-world > img { inset: 0; width: 100%; height: 100%; transform: none; transition: none; }
+  .calendar-world > :is(img, .scene-video) { inset: 0; width: 100%; height: 100%; transform: none; transition: none; }
 }
 .site-header { border-bottom: 1px solid #26334b; position: relative; z-index: 2; background: #0a111e8c; }
 .header-inner { min-height: var(--site-header-height); display: flex; justify-content: space-between; align-items: center; gap: 18px; }
@@ -266,6 +269,19 @@ img { display: block; max-width: 100%; }
 .progress-card p { margin: 8px 0 0; font-size: 11px; color: #a3b2ca; }
 
 .calendar-view { min-width: 0; position: relative; }
+.has-backdrop .calendar-view { transition: transform .48s cubic-bezier(.27,.76,.35,1); }
+.has-backdrop :is(.calendar-intro, .site-footer),
+.has-backdrop .calendar-view > :is(.stage-head, .hunt-guide, .stage-controls) { transition: opacity .2s ease; }
+.backdrop-open .calendar-view { transform: translateX(82vw); }
+.backdrop-open :is(.calendar-intro, .stage-head, .hunt-guide, .stage-controls, .site-footer),
+.backdrop-open .calendar-world::after { opacity: 0; }
+.backdrop-return {
+  position: fixed;
+  z-index: 4;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  box-shadow: 0 4px 18px #080e1a55;
+}
 .portrait-board { width: min(100%, 53svh, 560px); justify-self: center; }
 .portrait-board .stage { aspect-ratio: .68; }
 .portrait-board .flat-board { aspect-ratio: 2 / 3; }
@@ -318,7 +334,9 @@ img { display: block; max-width: 100%; }
   box-shadow: 0 0 0 1px #a0b7cb82, 5px 7px #23374f, 6px 9px #0f1825, 0 22px 34px #0009;
 }
 .flat-board > img { width: 100%; height: 100%; object-fit: cover; }
+.flat-board > .scene-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .stage.has-canvas .flat-board { visibility: hidden; }
+.stage.has-canvas .flat-board > .scene-video { visibility: visible; opacity: .001; }
 .stage:not(.has-canvas).stage-focused .flat-board {
   z-index: 1;
   transform-origin: var(--origin-x) var(--origin-y);
@@ -436,6 +454,40 @@ img { display: block; max-width: 100%; }
   animation: snowfall var(--duration) var(--delay) linear infinite;
 }
 @keyframes snowfall { 0% { top: -7%; transform: translateX(14px); } 55% { transform: translateX(-16px); } 100% { top: 108%; transform: translateX(13px); } }
+.falling-petals { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.falling-petals > i {
+  position: absolute;
+  inset: -24px auto -24px var(--x);
+  width: var(--size);
+  animation: petal-fall var(--duration) var(--delay) linear infinite;
+}
+.falling-petals > i::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--size) * 1.36);
+  border-radius: 68% 32% 65% 35% / 78% 41% 59% 22%;
+  background: radial-gradient(ellipse at 29% 24%, #fff1f7, #f8b3d0 54%, #db78a2);
+  box-shadow: 0 1px 3px #65224152;
+  opacity: var(--opacity);
+  animation: petal-flutter var(--flutter) var(--delay) ease-in-out infinite;
+}
+.falling-petals > i:nth-child(3n)::after {
+  background: radial-gradient(ellipse at 34% 25%, #fff5fa, #ffd2e4 54%, #e995bb);
+}
+@keyframes petal-fall {
+  0% { transform: translate3d(0, -100%, 0); }
+  33% { transform: translate3d(var(--drift), -67%, 0); }
+  67% { transform: translate3d(calc(var(--drift) * .32), -33%, 0); }
+  100% { transform: translate3d(var(--drift), 0, 0); }
+}
+@keyframes petal-flutter {
+  0%, 100% { transform: rotate(-24deg) rotateY(20deg); }
+  50% { transform: rotate(38deg) rotateY(65deg); }
+}
+@media (max-width: 760px) {
+  .falling-petals > i:nth-child(n + 12) { display: none; }
+}
 .stage-controls {
   min-height: 49px;
   margin-top: 5px;
@@ -842,11 +894,13 @@ a.reward-artwork:hover { border-color: #b6d2ef; }
   .legend > span { gap: 3px; }
   .site-footer { font-size: 11px; }
 }
-@media (max-width: 460px) {
+@media (max-width: 540px) {
   .stage-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
   .rotate-instruction { grid-column: 1; grid-row: 1; }
   .stage-utility { grid-column: 2; grid-row: 1; }
   .legend { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; margin: 0; padding-bottom: 4px; }
+}
+@media (max-width: 460px) {
   .footer-controls { gap: 7px; }
   .footer-controls .language-picker svg { display: none; }
 }

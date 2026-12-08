@@ -1,4 +1,5 @@
-import { CalendarDays, Snowflake } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CalendarDays, Image, Pause, Play, Snowflake } from 'lucide-react';
 import { useLanguage } from './i18n';
 
 export function Brand({ href = './', event = false }) {
@@ -7,6 +8,44 @@ export function Brand({ href = './', event = false }) {
     <span className="brand-mark">{event ? <CalendarDays size={20} strokeWidth={1.55} /> : <Snowflake size={20} strokeWidth={1.55} />}</span>
     <span><span className="brand-title">{event ? t('Surprise') : 'December'}</span><span className="brand-sub">{event ? t('CALENDARS') : 'AFTER DARK'}</span></span>
   </a>;
+}
+
+export function SceneVideo({ src, videoRef, playOnMount, onPlaybackChange }) {
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    video.defaultMuted = video.muted = true;
+    if (!playOnMount) return;
+    if (video.paused) video.play().catch(() => {});
+    return () => video.pause();
+  }, [videoRef, src, playOnMount]);
+
+  function reportPlayback(active) {
+    setPlaying(active);
+    onPlaybackChange();
+  }
+
+  return <video ref={videoRef} className={'scene-video' + (playing ? ' is-playing' : '')}
+    src={src} muted loop playsInline preload="metadata" disablePictureInPicture aria-hidden="true"
+    onLoadedData={onPlaybackChange} onPlaying={() => reportPlayback(true)}
+    onPause={() => reportPlayback(false)} onError={() => reportPlayback(false)} />;
+}
+
+export function MotionToggle({ paused, onToggle }) {
+  const { t } = useLanguage();
+  const label = t(paused ? 'Play video loops' : 'Pause video loops');
+  return <button type="button" className="icon-btn video-motion-toggle" aria-label={label} title={label} onClick={onToggle}>
+    {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
+  </button>;
+}
+
+export function BackdropButton({ onClick }) {
+  const { t } = useLanguage();
+  const label = t('Show background');
+  return <button type="button" className="icon-btn backdrop-toggle" aria-label={label} title={label} onClick={onClick}>
+    <Image size={17} aria-hidden="true" />
+  </button>;
 }
 
 export function Media({ content, editor = false }) {

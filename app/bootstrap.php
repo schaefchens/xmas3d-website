@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 const DOOR_TEXT_LIMIT = 30000;
 const CALENDAR_EFFECTS = [
-    'snow' => true, 'lighting' => true, 'sparkles' => true, 'sound' => true, 'vibration' => true,
+    'snow' => true, 'petals' => false, 'lighting' => true, 'sparkles' => true, 'sound' => true, 'vibration' => true,
 ];
 
 final class RequestError extends RuntimeException
@@ -50,7 +50,9 @@ function emptyCalendar(int $year, string $title, string $workspace = 'main'): ar
         'giftReceivers' => [],
         'published' => false,
         'cover' => null,
+        'coverVideo' => null,
         'background' => null,
+        'backgroundVideo' => null,
         'music' => null,
         'musicPlayback' => 'repeat',
         'effects' => CALENDAR_EFFECTS,
@@ -131,14 +133,23 @@ function initialData(): array
 function readState(): array
 {
     $state = accessState(static fn (array $state) => $state);
-    if (!settings()['seed_demo'] || !isset($state['calendars'][2026])) return $state;
-    $needsEvents = empty($state['eventDemosInstalled']) && function_exists('eventDemoAssetsAvailable') && eventDemoAssetsAvailable();
-    $needsBackdrops = empty($state['demoBackgroundsInstalled']) && ($needsEvents || !empty($state['eventDemosInstalled']))
+    $seedDemos = settings()['seed_demo'] && isset($state['calendars'][2026]);
+    $needsEvents = $seedDemos && empty($state['eventDemosInstalled']) && function_exists('eventDemoAssetsAvailable') && eventDemoAssetsAvailable();
+    $needsBackdrops = $seedDemos && empty($state['demoBackgroundsInstalled']) && ($needsEvents || !empty($state['eventDemosInstalled']))
         && function_exists('demoBackgroundAssetsAvailable') && demoBackgroundAssetsAvailable();
-    if (!$needsEvents && !$needsBackdrops) return $state;
-    return accessState(static function (array &$latest) use ($needsEvents, $needsBackdrops) {
+    $removeDemoLoops = !empty($state['demoVideoLoopsInstalled']) && function_exists('removeDemoVideoLoops');
+    $pendingBackdropVideos = $seedDemos && ($needsBackdrops || !empty($state['demoBackgroundsInstalled']))
+        && function_exists('pendingDemoBackdropVideos') ? pendingDemoBackdropVideos($state) : [];
+    $needsDemoMusic = $seedDemos && empty($state['eventDemoMusicInstalled'])
+        && ($needsEvents || !empty($state['eventDemosInstalled']))
+        && function_exists('eventDemoMusicAvailable') && eventDemoMusicAvailable();
+    if (!$needsEvents && !$needsBackdrops && !$removeDemoLoops && !$pendingBackdropVideos && !$needsDemoMusic) return $state;
+    return accessState(static function (array &$latest) use ($needsEvents, $needsBackdrops, $removeDemoLoops, $pendingBackdropVideos, $needsDemoMusic) {
         if ($needsEvents) installEventDemos($latest);
         if ($needsBackdrops) installDemoBackgrounds($latest);
+        if ($removeDemoLoops) removeDemoVideoLoops($latest);
+        if ($pendingBackdropVideos) installDemoBackdropVideos($latest, $pendingBackdropVideos);
+        if ($needsDemoMusic) installEventDemoMusic($latest);
         return $latest;
     }, true);
 }
@@ -311,6 +322,11 @@ function doorView(array $calendar, int $day, ?string $receipt = null): array
     ];
 }
 
+function calendarEffects(array $calendar): array
+{
+    return ($calendar['effects'] ?? []) + ['petals' => calendarDesign($calendar)['theme'] === 'easter'] + CALENDAR_EFFECTS;
+}
+
 function calendarView(array $calendar): array
 {
     $date = calendarDate($calendar);
@@ -335,9 +351,11 @@ function calendarView(array $calendar): array
         'doorPositions' => array_values(array_map(static fn ($door) => $door['position'] ?? null, $doors)),
         'hiddenDoors' => array_keys(array_filter($doors, static fn ($door, $day) => $door['huntHidden'] ?? ($day % 2 === 0), ARRAY_FILTER_USE_BOTH)),
         'cover' => mediaUrl($calendar, 'cover'), 'music' => mediaUrl($calendar, 'music'),
-        'background' => mediaUrl($calendar, 'background'), 'appearance' => calendarAppearance($calendar),
+        'coverVideo' => mediaUrl($calendar, 'coverVideo'),
+        'background' => mediaUrl($calendar, 'background'), 'backgroundVideo' => mediaUrl($calendar, 'backgroundVideo'),
+        'appearance' => calendarAppearance($calendar),
         'musicPlayback' => $calendar['musicPlayback'] ?? 'repeat',
-        'effects' => ($calendar['effects'] ?? []) + CALENDAR_EFFECTS,
+        'effects' => calendarEffects($calendar),
         'shareImage' => shareImageUrl($calendar),
         'today' => $date->format('Y-m-d'), 'timezone' => $calendar['timezone'],
     ] + calendarAvailability($calendar, $date);

@@ -1,6 +1,16 @@
 <?php
 declare(strict_types=1);
 
+const DEMO_BACKDROP_VIDEOS = [
+    2026 => ['file' => 'moonlit-winter-wallpaper.mp4', 'marker' => 'winterBackdropVideoInstalled'],
+    'main-2026-ea57e0000001' => ['file' => 'spring-orchard-wallpaper.mp4', 'marker' => 'easterBackdropVideoInstalled'],
+    'main-2026-a57a00000002' => ['file' => 'starry-valley-wallpaper.mp4', 'marker' => 'observatoryBackdropVideoInstalled'],
+];
+const EVENT_DEMO_MUSIC = [
+    'main-2026-ea57e0000001' => 'easter-orchard.mp3',
+    'main-2026-a57a00000002' => 'observatory-night.mp3',
+];
+
 function demoEvent(string $theme, string $edition, array $title, array $description, array $doors, array $design): array
 {
     $calendar = emptyCalendar(2026, $title[0]);
@@ -13,6 +23,7 @@ function demoEvent(string $theme, string $edition, array $title, array $descript
     $calendar['schedule'] = ['mode' => 'all', 'start' => ''];
     $calendar['design'] = $design + ['theme' => $theme === 'easter' ? 'easter' : 'event'];
     $calendar['effects']['snow'] = false;
+    $calendar['effects']['petals'] = $theme === 'easter';
     foreach ($doors as $index => [$label, $name, $nameDe, $message, $messageDe]) {
         $day = $index + 1;
         $calendar['doors'][$day] = array_replace($calendar['doors'][$day], [
@@ -62,6 +73,72 @@ function installDemoBackgrounds(array &$state): void
         }
     }
     $state['demoBackgroundsInstalled'] = true;
+}
+
+function removeDemoVideoLoops(array &$state): void
+{
+    if (empty($state['demoVideoLoopsInstalled'])) return;
+    $demos = [
+        2026 => 'winter',
+        'main-2026-ea57e0000001' => 'easter',
+        'main-2026-a57a00000002' => 'observatory',
+    ];
+    foreach ($demos as $key => $name) {
+        if (!isset($state['calendars'][$key])) continue;
+        $calendar = &$state['calendars'][$key];
+        $updated = false;
+        foreach (['coverVideo' => 'cover', 'backgroundVideo' => 'world'] as $slot => $layer) {
+            $asset = $calendar[$slot] ?? null;
+            if (!empty($asset['demo']) && $asset['file'] === "$name-$layer-loop.mp4") {
+                $calendar[$slot] = null;
+                $updated = true;
+            }
+        }
+        if ($updated) $calendar['revision']++;
+    }
+    unset($state['demoVideoLoopsInstalled']);
+}
+
+function pendingDemoBackdropVideos(array $state): array
+{
+    return array_filter(DEMO_BACKDROP_VIDEOS, static fn (array $video) =>
+        empty($state[$video['marker']]) && is_file(__DIR__ . '/demo/' . $video['file']));
+}
+
+function installDemoBackdropVideos(array &$state, array $videos): void
+{
+    if (empty($state['demoBackgroundsInstalled'])) return;
+    $backgrounds = demoBackgrounds();
+    foreach ($videos as $key => ['file' => $file, 'marker' => $marker]) {
+        if (!empty($state[$marker])) continue;
+        $background = $state['calendars'][$key]['background'] ?? null;
+        if (!empty($background['demo']) && $background['file'] === $backgrounds[$key]
+            && empty($state['calendars'][$key]['backgroundVideo'])) {
+            $state['calendars'][$key]['backgroundVideo'] = demoAsset($file, 'video/mp4');
+            $state['calendars'][$key]['revision']++;
+        }
+        $state[$marker] = true;
+    }
+}
+
+function eventDemoMusicAvailable(): bool
+{
+    foreach (EVENT_DEMO_MUSIC as $file) {
+        if (!is_file(__DIR__ . '/demo/' . $file)) return false;
+    }
+    return true;
+}
+
+function installEventDemoMusic(array &$state): void
+{
+    if (!empty($state['eventDemoMusicInstalled']) || empty($state['eventDemosInstalled'])) return;
+    foreach (EVENT_DEMO_MUSIC as $key => $file) {
+        if (isset($state['calendars'][$key]) && empty($state['calendars'][$key]['music'])) {
+            $state['calendars'][$key]['music'] = demoAsset($file, 'audio/mpeg');
+            $state['calendars'][$key]['revision']++;
+        }
+    }
+    $state['eventDemoMusicInstalled'] = true;
 }
 
 function installEventDemos(array &$state): void

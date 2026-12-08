@@ -9,6 +9,7 @@ import './admin.css';
 
 const images = 'image/jpeg,image/png,image/webp,image/gif,image/avif';
 const audio = 'audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.wav,.ogg';
+const sceneVideo = 'video/mp4,video/webm';
 const media = images + ',' + audio + ',video/mp4,video/webm,video/ogg';
 const ready = door => door.title && door.text && (door.image || door.extra || door.youtube);
 const credentialFields = form => Object.fromEntries(new FormData(form).entries());
@@ -31,6 +32,7 @@ const progressText = {
 };
 const calendarEffects = {
   snow: 'Snowfall',
+  petals: 'Falling pink petals',
   lighting: 'Animated lighting',
   sparkles: 'Door-opening sparkles',
   sound: 'Sound effects',
@@ -271,10 +273,18 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload, featu
         hint="Use a 3:2 image for landscape or a 2:3 image for portrait. Other proportions are cropped to fit."
         existing={calendar.cover && <img className="editor-cover" src={calendar.cover} alt={t('Current cover artwork')} />} />
       <AppearanceSettings calendar={calendar}>
+        <FileField name="coverVideo" label="Animated cover (optional)" accept={sceneVideo} remove
+          hint="Upload a short MP4 or WebM loop. The cover image is used as the still fallback and sharing preview."
+          existing={calendar.coverVideo && <video className="editor-cover" src={calendar.coverVideo}
+            poster={calendar.cover ?? undefined} aria-label={t('Current animated cover')} muted controls playsInline preload="none" />} />
         <FileField name="background" label="Background image (optional)" accept={images} remove
           hint="A wide image works well. It sits behind the board and moves gently for depth."
           existing={calendar.background && <img className="editor-cover editor-background" src={calendar.background}
             alt={t('Current background image')} />} />
+        <FileField name="backgroundVideo" label="Parallax background video (optional)" accept={sceneVideo} remove
+          hint="Upload a short MP4 or WebM loop. The background keeps its parallax motion, and the still image is used when playback is paused."
+          existing={calendar.backgroundVideo && <video className="editor-cover editor-background" src={calendar.backgroundVideo}
+            poster={calendar.background ?? undefined} aria-label={t('Current background video')} muted controls playsInline preload="none" />} />
       </AppearanceSettings>
       <FileField name="music" label="Background music" accept={audio} remove
         existing={calendar.music && <audio src={calendar.music} controls preload="metadata" />} />
@@ -290,7 +300,7 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload, featu
         <div className="form-columns">
           {Object.entries(calendarEffects).map(([effect, label]) => <label key={effect} className="check-label">
             <input type="hidden" name={`effects[${effect}]`} value="0" />
-            <input type="checkbox" name={`effects[${effect}]`} value="1" defaultChecked={calendar.effects?.[effect] ?? true} />
+            <input type="checkbox" name={`effects[${effect}]`} value="1" defaultChecked={calendar.effects?.[effect] ?? (effect !== 'petals')} />
             {t(label)}
           </label>)}
         </div>

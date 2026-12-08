@@ -3,13 +3,17 @@ import { CalendarDays, ChevronDown, Gift, LockKeyhole, Minimize, Plus, Settings2
 import { api, readPreference, storePreference } from './api';
 import { calendarColors, useWorldMotion } from './calendar-appearance';
 import { Board, Snow } from './board';
-import { Brand } from './shared';
+import { BackdropButton, Brand, MotionToggle, SceneVideo } from './shared';
 import { Reward } from './reward';
 import { playChime } from './sounds';
 import { LanguagePicker, useLanguage } from './i18n';
 
 const SOUND_KEY = 'advent:sound';
 const pad = number => String(number).padStart(2, '0');
+
+function isBackdropSurface(target) {
+  return !target.closest('.calendar-view, .site-header, .site-footer, .preview-toolbar, .focus-tools, button, a, input, select, textarea, label');
+}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -92,9 +96,9 @@ function Progress({ opened, count }) {
   </section>;
 }
 
-function Footer({ event }) {
+function Footer({ event, inactive = false }) {
   const { t } = useLanguage();
-  return <footer className="site-footer shell">
+  return <footer className="site-footer shell" inert={inactive}>
     {!event && <span><Snowflake size={15} /> {t('A little wonder, every December.')}</span>}
     <div className="footer-controls">
       <a href="./?maintain=1"><Settings2 size={15} /> {t('Maintainer studio')}</a>
@@ -136,6 +140,14 @@ function CalendarExperience({ initial }) {
   const hasSound = Boolean(calendar.music || soundEffects);
   const [focusOverride, setFocusOverride] = useState(null);
   const [showFocusTools, setShowFocusTools] = useState(false);
+  const [backdropRevealed, setBackdropRevealed] = useState(false);
+  const [videoPaused, setVideoPaused] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const backdropPress = useRef(null);
+  const backdropTrigger = useRef(null);
+  const backdropReturn = useRef(null);
+  const coverVideo = useRef(null);
+  const worldVideo = useRef(null);
   const focusTimer = useRef(0);
   const markerFocus = useRef(null);
   const revealAfter = useRef(0);
@@ -144,7 +156,12 @@ function CalendarExperience({ initial }) {
   const animation = useRef(0);
   const noticeTimer = useRef(0);
   const reduced = useReducedMotion();
-  const world = useWorldMotion(calendar.background, reduced);
+  const loopTools = Boolean(!reduced && (calendar.coverVideo || calendar.backgroundVideo));
+  const backgroundVideo = reduced ? null : calendar.backgroundVideo;
+  const backdrop = calendar.background || backgroundVideo;
+  const backdropOpen = Boolean(backdrop && backdropRevealed);
+  const canRevealBackdrop = Boolean(backdrop && !active && !reward);
+  const world = useWorldMotion(backdrop, reduced);
   const allowsFocus = calendar.viewerMode !== 'standard';
   const focusView = allowsFocus && (focusOverride ?? calendar.viewerMode === 'focus');
   const colors = calendarColors(calendar.appearance, theme);
@@ -235,6 +252,20 @@ function CalendarExperience({ initial }) {
     }
   }
 
+  function reportVideoPlayback() {
+    setVideoPlaying([coverVideo.current, worldVideo.current].some(video => video && !video.paused && !video.error));
+  }
+
+  function toggleVideo() {
+    setVideoPaused(videoPlaying);
+    for (const video of [coverVideo.current, worldVideo.current]) {
+      if (!video) continue;
+      if (videoPlaying) video.pause();
+      else video.play().catch(() => {});
+    }
+    if (videoPlaying) setVideoPlaying(false);
+  }
+
   function showNotice(message) {
     clearTimeout(noticeTimer.current);
     setNotice(message);
@@ -254,12 +285,51 @@ function CalendarExperience({ initial }) {
     requestAnimationFrame(() => document.querySelector('.enter-focus')?.focus({ preventScroll: true }));
   }
 
+  function showBackdrop(event) {
+    backdropTrigger.current = event?.currentTarget;
+    setBackdropRevealed(true);
+  }
+
+  function restoreCalendar(restoreFocus = false) {
+    setBackdropRevealed(false);
+    if (!restoreFocus) return;
+    requestAnimationFrame(() => {
+      const trigger = backdropTrigger.current;
+      const target = trigger?.isConnected ? trigger : document.querySelector('.backdrop-toggle');
+      target?.focus({ preventScroll: true });
+    });
+  }
+
+  function noteBackdropPress(event) {
+    revealFocusTools();
+    backdropPress.current = canRevealBackdrop && event.isPrimary && event.button === 0 && isBackdropSurface(event.target)
+      ? { x: event.clientX, y: event.clientY }
+      : null;
+  }
+
+  function handleBackdropClick(event) {
+    const press = backdropPress.current;
+    backdropPress.current = null;
+    if (!canRevealBackdrop || event.defaultPrevented || !press || !isBackdropSurface(event.target)
+      || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8 || window.getSelection()?.type === 'Range') return;
+    if (backdropOpen) restoreCalendar();
+    else showBackdrop();
+  }
+
   useEffect(() => {
-    if (!focusView || active || reward) return;
-    const escape = event => { if (event.key === 'Escape') leaveFocus(); };
+    if (backdropOpen) backdropReturn.current?.focus({ preventScroll: true });
+  }, [backdropOpen]);
+
+  useEffect(() => {
+    if ((!focusView && !backdropOpen) || active || reward) return;
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      if (backdropOpen) restoreCalendar(true);
+      else leaveFocus();
+    };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [focusView, active, reward]);
+  }, [focusView, backdropOpen, active, reward]);
 
   function choose(day) {
     if (active || working) return;
@@ -352,12 +422,16 @@ function CalendarExperience({ initial }) {
   const availableDays = [...available];
   const next = latest || availableDays.find(day => !opened.has(day)) || availableDays.at(-1);
   const standardTitle = title.toLowerCase() === 'december after dark';
-  return <div className={'visitor-page' + (focusView ? ' focus-view' : ' themed-view') + (preview ? ' calendar-preview' : '')}
+  return <div className={'visitor-page' + (focusView ? ' focus-view' : ' themed-view') + (preview ? ' calendar-preview' : '')
+    + (backdrop ? ' has-backdrop' : '') + (backdropOpen ? ' backdrop-open' : '')}
     style={focusView ? undefined : { '--chosen-base': colors.base, '--chosen-accent': colors.accent }}
     onPointerMove={event => { revealFocusTools(); world.followPointer(event); }}
-    onPointerDown={revealFocusTools} onPointerLeave={world.clearPointer}>
-    {calendar.background && <div className="calendar-world" ref={world.layer} aria-hidden="true">
-      <img src={calendar.background} alt="" decoding="async" draggable="false" />
+    onPointerDown={noteBackdropPress} onPointerCancel={() => { backdropPress.current = null; }}
+    onClick={handleBackdropClick} onPointerLeave={world.clearPointer}>
+    {backdrop && <div className="calendar-world" ref={world.layer} aria-hidden="true">
+      {calendar.background && <img src={calendar.background} alt="" decoding="async" draggable="false" />}
+      {backgroundVideo && <SceneVideo key={backgroundVideo} src={backgroundVideo} videoRef={worldVideo}
+        playOnMount={!videoPaused} onPlaybackChange={reportVideoPlayback} />}
     </div>}
     {snow && <Snow ambient />}
     {!focusView && <Header calendar={calendar} seasons={seasons} sound={sound} onSound={hasSound ? toggleSound : undefined} />}
@@ -367,7 +441,7 @@ function CalendarExperience({ initial }) {
         <a href={'./?maintain=1&calendar=' + id + '&lang=' + language}>{t('Back to studio')}</a>
       </div>
     </div> : <SignupRibbon subtle={focusView} />}
-    <main className="shell calendar-layout">
+    <main className="shell calendar-layout" inert={backdropOpen}>
       {!focusView && <aside className="calendar-intro">
         <p className="eyebrow intro-label"><Sparkles size={15} /> {t(christmas ? 'THE ADVENT CALENDAR' : visibility === 'hidden' || visibility === 'mixed' ? 'THE HUNT' : 'THE EVENT CALENDAR')}</p>
         <h1>{standardTitle ? <>December <em>After Dark</em></> : title}</h1>
@@ -390,15 +464,24 @@ function CalendarExperience({ initial }) {
       <Board key={[calendar.cover, calendar.layout, calendar.orientation, calendar.doorSizes?.join(',')].join(':')}
         calendar={calendar} opened={opened} available={available} doorName={doorName} active={active} working={working} feedback={notice}
         focusView={focusView} onFocusView={allowsFocus ? () => setFocusOverride(true) : undefined}
+        onShowBackdrop={canRevealBackdrop ? showBackdrop : undefined}
         onChoose={choose} onOpen={() => open(active)} onCancel={dismiss} sceneReward={sceneReward} reduced={reduced} markerFocus={markerFocus}
-        onOrbit={calendar.background ? world.followOrbit : undefined}
+        onOrbit={backdrop ? world.followOrbit : undefined} coverVideo={coverVideo}
+        videoPaused={videoPaused} videoPlaying={videoPlaying} onVideoToggle={loopTools ? toggleVideo : undefined}
+        onVideoPlaybackChange={reportVideoPlayback}
         onThreshold={() => { if (vibration) vibrate(15); if (chimes) playChime('threshold'); }} />
     </main>
     {focusView ? !active && <div className={'focus-tools' + (showFocusTools ? ' focus-tools-visible' : '')}>
+      {canRevealBackdrop && !backdropOpen && <BackdropButton onClick={showBackdrop} />}
       {hasSound && <SoundToggle sound={sound} onSound={toggleSound} compact />}
+      {loopTools && <MotionToggle paused={!videoPlaying} onToggle={toggleVideo} />}
       <button type="button" className="icon-btn" onClick={leaveFocus} aria-label={t('Leave distraction-free view')}
         title={t('Leave distraction-free view')}><Minimize size={19} /></button>
-    </div> : <Footer event={!christmas} />}
+    </div> : <Footer event={!christmas} inactive={backdropOpen} />}
+    {backdropOpen && <button className="outline-button backdrop-return" type="button" ref={backdropReturn}
+      onClick={event => restoreCalendar(event.detail === 0)}>
+      <CalendarDays size={17} aria-hidden="true" /> {t('Show calendar')}
+    </button>}
     {calendar.music && <audio ref={audio} src={calendar.music} loop={repeatMusic} preload="none" />}
     {reward && <Reward reward={reward} dismiss={dismiss} occasion={legacyDates ? date(reward.day, year) : doorName(reward.day)} />}
   </div>;

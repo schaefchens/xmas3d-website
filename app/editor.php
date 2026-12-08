@@ -308,6 +308,7 @@ function replaceAsset(?array $current, string $slot, array $body, array &$create
     $video = ['video/mp4', 'video/webm', 'video/ogg'];
     $allowed = match ($slot) {
         'cover', 'background', 'image' => $images,
+        'coverVideo', 'backgroundVideo' => ['video/mp4', 'video/webm'],
         'music' => $audio,
         'extra' => array_merge($images, $audio, $video),
     };
@@ -434,6 +435,7 @@ function createEventCalendar(array &$state, string $workspace, int $year, array 
         $calendar['descriptionDe'] = '';
         $calendar['doorCount'] = $easter ? 12 : 7;
         $calendar['effects']['snow'] = false;
+        $calendar['effects']['petals'] = $easter;
         $calendar['design'] = ['theme' => $preset, 'visibility' => $easter ? 'hidden' : 'visible', 'shape' => $easter ? 'egg' : 'rectangle'];
         $calendar['schedule'] = ['mode' => 'all', 'start' => ''];
     }
@@ -557,14 +559,16 @@ function saveCalendar(string $action, array $body): array
                     $calendar['appearance'] = updateCalendarAppearance($calendar, $body['appearance']);
                 }
                 if (array_key_exists('effects', $body)) {
-                    $calendar['effects'] = updateCalendarEffects($calendar['effects'] ?? [], $body['effects']);
+                    $calendar['effects'] = updateCalendarEffects(calendarEffects($calendar), $body['effects']);
                 }
                 if (array_key_exists('giftReceivers', $body)) {
                     $calendar['giftReceivers'] = giftReceiverList($body['giftReceivers']);
                     $calendar['giftReceiversCustomized'] = true;
                 }
                 $calendar['cover'] = replaceAsset($calendar['cover'], 'cover', $body, $created, $retired);
+                $calendar['coverVideo'] = replaceAsset($calendar['coverVideo'] ?? null, 'coverVideo', $body, $created, $retired);
                 $calendar['background'] = replaceAsset($calendar['background'] ?? null, 'background', $body, $created, $retired);
+                $calendar['backgroundVideo'] = replaceAsset($calendar['backgroundVideo'] ?? null, 'backgroundVideo', $body, $created, $retired);
                 $calendar['music'] = replaceAsset($calendar['music'], 'music', $body, $created, $retired);
                 $calendar['published'] = ($body['published'] ?? '') === '1';
                 if ($calendar['published']) {
