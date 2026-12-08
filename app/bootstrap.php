@@ -1,0 +1,467 @@
+<?php
+declare(strict_types=1);
+
+const DOOR_TEXT_LIMIT = 30000;
+const CALENDAR_EFFECTS = [
+    'snow' => true, 'lighting' => true, 'sparkles' => true, 'sound' => true, 'vibration' => true,
+];
+
+final class RequestError extends RuntimeException
+{
+    public function __construct(public readonly int $status, string $message)
+    {
+        parent::__construct($message);
+    }
+}
+
+function settings(): array
+{
+    static $settings;
+    if ($settings !== null) {
+        return $settings;
+    }
+    $env = array_filter([
+        'setup_token' => getenv('ADVENT_SETUP_TOKEN'),
+        'setup_token_hash' => getenv('ADVENT_SETUP_TOKEN_HASH'),
+        'data_dir' => getenv('ADVENT_DATA_DIR'),
+    ], static fn ($value) => $value !== false && $value !== '');
+    return $settings = $env + (is_file(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : []) + [
+        'setup_token' => '',
+        'setup_token_hash' => is_file(__DIR__ . '/owner-setup.php') ? require __DIR__ . '/owner-setup.php' : '',
+        'data_dir' => basename(__DIR__) === '_advent_private' ? __DIR__ . '/storage' : dirname(__DIR__) . '/var',
+        'seed_demo' => true,
+        'timezone' => 'Europe/Berlin',
+    ];
+}
+
+function emptyCalendar(int $year, string $title, string $workspace = 'main'): array
+{
+    return [
+        'year' => $year,
+        'workspace' => $workspace,
+        'title' => $title,
+        'titleDe' => '',
+        'description' => 'A little wonder behind every door. A new surprise every day until Christmas.',
+        'descriptionDe' => 'Hinter jedem Türchen steckt ein kleines Wunder. Bis Weihnachten wartet jeden Tag eine neue Überraschung.',
+        'timezone' => settings()['timezone'],
+        'layout' => 'scattered',
+        'orientation' => 'landscape',
+        'viewerMode' => 'optional',
+        'giftReceivers' => [],
+        'published' => false,
+        'cover' => null,
+        'music' => null,
+        'musicPlayback' => 'repeat',
+        'effects' => CALENDAR_EFFECTS,
+        'revision' => 0,
+        'doors' => array_fill(1, 24, [
+            'title' => '', 'text' => '', 'image' => null, 'extra' => null, 'youtube' => '', 'revision' => 0,
+        ]),
+    ];
+}
+
+function demoAsset(string $name, string $type): array
+{
+    return ['file' => $name, 'type' => $type, 'demo' => true];
+}
+
+function standardGiftReceivers(): array
+{
+    return [[
+        'title' => 'Open Doors',
+        'text' => 'If you’d like to give this Advent, you can support persecuted Christians through Open Doors.',
+        'textDe' => 'Wenn du im Advent etwas schenken möchtest, kannst du über Open Doors verfolgte Christen unterstützen.',
+        'link' => 'https://www.opendoors.de/aktiv-werden/spenden/jetzt-spenden',
+    ], [
+        'title' => 'Hilfsaktion Märtyrerkirche',
+        'text' => 'Help Hilfsaktion Märtyrerkirche support Christians facing persecution.',
+        'textDe' => 'Hilf der Hilfsaktion Märtyrerkirche, verfolgte Christen zu unterstützen.',
+        'link' => 'https://verfolgte-christen.org/spenden/',
+    ], [
+        'title' => 'DKMS',
+        'text' => 'Help DKMS find stem cell donors for people with leukemia and other blood cancers.',
+        'textDe' => 'Hilf der DKMS, Stammzellspender für Menschen mit Leukämie und anderen Blutkrebsarten zu finden.',
+        'link' => 'https://www.dkms.de/aktiv-werden/geld-spenden',
+    ]];
+}
+
+function defaultGiftReceivers(array $state): array
+{
+    return ($state['defaultGiftReceivers'] ?? []) ?: standardGiftReceivers();
+}
+
+function calendarGiftReceivers(array $calendar): array
+{
+    $list = $calendar['giftReceivers'] ?? [];
+    // The original demo prefilled a single receiver. Let that unedited list inherit the site defaults.
+    if (empty($calendar['giftReceiversCustomized']) && calendarWorkspace($calendar) === 'main'
+        && $calendar['year'] === 2026 && $list === [standardGiftReceivers()[0]]) {
+        return [];
+    }
+    return $list;
+}
+
+function initialData(): array
+{
+    $data = ['accounts' => [], 'calendars' => [], 'attempts' => []];
+    if (!settings()['seed_demo']) {
+        return $data;
+    }
+    $year = 2026;
+    $calendar = emptyCalendar($year, 'December After Dark');
+    $calendar['description'] = 'A little wonder behind every door. Explore a snowy village and discover a new surprise every day until Christmas.';
+    $calendar['descriptionDe'] = 'Hinter jedem Türchen steckt ein kleines Wunder. Entdecke ein verschneites Dorf und jeden Tag bis Weihnachten eine neue Überraschung.';
+    $calendar['published'] = true;
+    $calendar['cover'] = demoAsset('cover.webp', 'image/webp');
+    $calendar['music'] = demoAsset('winter-waltz.mp3', 'audio/mpeg');
+    foreach (require __DIR__ . '/demo/messages.php' as $index => [$title, $text]) {
+        $day = $index + 1;
+        $calendar['doors'][$day]['title'] = $title;
+        $calendar['doors'][$day]['text'] = $text;
+        $calendar['doors'][$day]['image'] = demoAsset("day-$day.webp", 'image/webp');
+    }
+    $data['calendars'][$year] = $calendar;
+    return $data;
+}
+
+function readState(): array
+{
+    return accessState(static fn (array $state) => $state);
+}
+
+function accessState(callable $work, bool $write = false): mixed
+{
+    $dir = settings()['data_dir'];
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('Calendar storage is unavailable.');
+    }
+    $lock = fopen("$dir/state.lock", 'c');
+    if ($lock === false) {
+        throw new RuntimeException('Calendar storage lock is unavailable.');
+    }
+    try {
+        if (!flock($lock, $write ? LOCK_EX : LOCK_SH)) {
+            throw new RuntimeException('Calendar storage could not be locked.');
+        }
+        $path = "$dir/state.json";
+        $state = is_file($path)
+            ? json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR)
+            : initialData();
+        $result = $work($state);
+        if ($write) {
+            $temporary = tempnam($dir, 'state-');
+            if ($temporary === false) {
+                throw new RuntimeException('Calendar storage could not be prepared.');
+            }
+            try {
+                $json = json_encode($state, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+                if (file_put_contents($temporary, $json) !== strlen($json) || !rename($temporary, $path)) {
+                    throw new RuntimeException('Calendar storage could not be saved.');
+                }
+            } finally {
+                if (is_file($temporary)) {
+                    unlink($temporary);
+                }
+            }
+        }
+        return $result;
+    } finally {
+        fclose($lock);
+    }
+}
+
+function calendarDate(array $calendar): DateTimeImmutable
+{
+    return new DateTimeImmutable('now', new DateTimeZone($calendar['timezone']));
+}
+
+function unlockedThrough(int $year, DateTimeImmutable $now): int
+{
+    $currentYear = (int) $now->format('Y');
+    if ($year < $currentYear) {
+        return 24;
+    }
+    if ($year > $currentYear || $now->format('n') !== '12') {
+        return 0;
+    }
+    return min(24, (int) $now->format('j'));
+}
+
+function calendarWorkspace(array $calendar): string
+{
+    return $calendar['workspace'] ?? 'main';
+}
+
+function accountWorkspace(array $account): string
+{
+    return $account['workspace'] ?? 'main';
+}
+
+function calendarKey(string $workspace, int $year): int|string
+{
+    return $workspace === 'main' ? $year : "$workspace-$year";
+}
+
+function calendarId(array $calendar): string
+{
+    return calendarWorkspace($calendar) . '-' . $calendar['year'];
+}
+
+function calendarUrl(array $calendar): string
+{
+    return './?' . http_build_query(calendarQuery($calendar));
+}
+
+function calendarQuery(array $calendar): array
+{
+    return calendarWorkspace($calendar) === 'main' ? ['year' => $calendar['year']] : ['calendar' => calendarId($calendar)];
+}
+
+function requestedCalendar(array $state, array $query): ?array
+{
+    if (isset($query['calendar'])) {
+        if (!is_string($query['calendar']) || !preg_match('/^(main|[a-f0-9]{24})-([1-9][0-9]{3})$/D', $query['calendar'], $id)) {
+            return null;
+        }
+        return $state['calendars'][calendarKey($id[1], (int) $id[2])] ?? null;
+    }
+    $year = integer($query['year'] ?? null, 1900, 9999);
+    return $state['calendars'][$year] ?? null;
+}
+
+function calendarIsPublic(?array $calendar): bool
+{
+    return !empty($calendar['published']) && empty($calendar['moderated']);
+}
+
+function isCalendarPreview(array $query): bool
+{
+    return ($query['preview'] ?? '') === '1';
+}
+
+function requestedPreviewCalendar(array $state, array $query): array
+{
+    startSession();
+    $account = requireAccount($state);
+    $calendar = requestedCalendar($state, $query);
+    if (!$calendar || calendarWorkspace($calendar) !== accountWorkspace($account)) {
+        throw new RequestError(404, 'This calendar is unavailable.');
+    }
+    return $calendar;
+}
+
+function mediaUrl(array $calendar, string $slot, int $day = 0): ?string
+{
+    $asset = $day ? $calendar['doors'][$day][$slot] : $calendar[$slot];
+    if ($asset === null) {
+        return null;
+    }
+    return 'media.php?' . http_build_query(calendarQuery($calendar) + [
+        'slot' => $slot,
+        'day' => $day ?: null, 'v' => substr(hash('sha256', $asset['file']), 0, 12),
+    ]);
+}
+
+function shareImageUrl(array $calendar): ?string
+{
+    $cover = $calendar['cover'];
+    if (!$cover) {
+        return null;
+    }
+    return 'share-image.php?' . http_build_query(calendarQuery($calendar) + [
+        'v' => substr(hash('sha256', $cover['file']), 0, 12),
+    ]);
+}
+
+function doorView(array $calendar, int $day): array
+{
+    $door = $calendar['doors'][$day];
+    $demo = [];
+    if (calendarWorkspace($calendar) === 'main' && $calendar['year'] === 2026 && (!isset($door['titleDe']) || !isset($door['textDe']))) {
+        static $original, $german;
+        $original ??= require __DIR__ . '/demo/messages.php';
+        $german ??= require __DIR__ . '/demo/messages-de.php';
+        if ($original[$day - 1] === [$door['title'], $door['text']]) {
+            $demo = $german[$day - 1];
+        }
+    }
+    return [
+        'day' => $day, 'title' => $door['title'], 'text' => $door['text'],
+        'titleDe' => $door['titleDe'] ?? $demo[0] ?? '',
+        'textDe' => $door['textDe'] ?? $demo[1] ?? '',
+        'size' => $door['size'] ?? 'random',
+        'mediaFormat' => $door['mediaFormat'] ?? 'auto',
+        'link' => $door['link'] ?? '',
+        'image' => mediaUrl($calendar, 'image', $day),
+        'extra' => mediaUrl($calendar, 'extra', $day),
+        'extraType' => $door['extra']['type'] ?? null,
+        'youtube' => $door['youtube'],
+    ];
+}
+
+function calendarView(array $calendar): array
+{
+    $date = calendarDate($calendar);
+    $unlock = unlockedThrough($calendar['year'], $date);
+    return [
+        'id' => calendarId($calendar), 'url' => calendarUrl($calendar),
+        'year' => $calendar['year'], 'title' => $calendar['title'], 'description' => $calendar['description'],
+        'titleDe' => $calendar['titleDe'] ?? '',
+        'descriptionDe' => $calendar['descriptionDe'] ?? match ($calendar['description']) {
+            'A little wonder behind every door. Explore a snowy village and discover a new surprise every day until Christmas.' =>
+                'Hinter jedem Türchen steckt ein kleines Wunder. Entdecke ein verschneites Dorf und jeden Tag bis Weihnachten eine neue Überraschung.',
+            'A little wonder behind every door. A new surprise every day until Christmas.' =>
+                'Hinter jedem Türchen steckt ein kleines Wunder. Bis Weihnachten wartet jeden Tag eine neue Überraschung.',
+            default => '',
+        },
+        'layout' => $calendar['layout'] ?? 'scattered',
+        'orientation' => $calendar['orientation'] ?? 'landscape',
+        'viewerMode' => $calendar['viewerMode'] ?? 'optional',
+        'doorSizes' => array_values(array_map(static fn ($door) => $door['size'] ?? 'random', $calendar['doors'])),
+        'cover' => mediaUrl($calendar, 'cover'), 'music' => mediaUrl($calendar, 'music'),
+        'musicPlayback' => $calendar['musicPlayback'] ?? 'repeat',
+        'effects' => ($calendar['effects'] ?? []) + CALENDAR_EFFECTS,
+        'shareImage' => shareImageUrl($calendar),
+        'today' => $date->format('Y-m-d'), 'unlockedThrough' => $unlock,
+    ];
+}
+
+function collectionView(array $state, array $query): array
+{
+    if (isCalendarPreview($query)) {
+        $calendar = requestedPreviewCalendar($state, $query);
+        $unfinished = array_keys(array_filter($calendar['doors'], static fn ($door) => !readyDoor($door)));
+        return [
+            'calendar' => array_replace(calendarView($calendar), [
+                'unlockedThrough' => 24, 'unfinishedDoors' => $unfinished, 'shareImage' => null,
+            ]),
+            'seasons' => [],
+        ];
+    }
+    $explicit = isset($query['year']) || isset($query['calendar']);
+    $selected = $explicit ? requestedCalendar($state, $query) : null;
+    if ($explicit && !calendarIsPublic($selected)) {
+        throw new RequestError(404, 'This calendar is unavailable.');
+    }
+    $workspace = $selected ? calendarWorkspace($selected) : 'main';
+    $public = [];
+    foreach ($state['calendars'] as $calendar) {
+        if (calendarWorkspace($calendar) === $workspace && calendarIsPublic($calendar)) {
+            $public[$calendar['year']] = $calendar;
+        }
+    }
+    krsort($public, SORT_NUMERIC);
+    $currentYear = (int) (new DateTimeImmutable('now', new DateTimeZone(settings()['timezone'])))->format('Y');
+    $previous = array_filter(array_keys($public), static fn ($value) => $value <= $currentYear);
+    $default = $public[$currentYear] ?? $public[reset($previous)] ?? ($public ? end($public) : null);
+    $selected ??= $default;
+    return [
+        'calendar' => $selected === null ? null : calendarView($selected),
+        'seasons' => array_values(array_map(static fn ($c) => ['year' => $c['year'], 'url' => calendarUrl($c)], $public)),
+    ];
+}
+
+function editingView(array $calendar): array
+{
+    return calendarView($calendar) + [
+        'previewUrl' => './?' . http_build_query(calendarQuery($calendar) + ['preview' => 1]),
+        'published' => $calendar['published'], 'moderated' => !empty($calendar['moderated']), 'timezone' => $calendar['timezone'],
+        'giftReceivers' => calendarGiftReceivers($calendar),
+        'doorTextLimit' => DOOR_TEXT_LIMIT,
+        'revision' => $calendar['revision'],
+        'doors' => array_map(static fn ($day) => doorView($calendar, $day) + ['revision' => $calendar['doors'][$day]['revision']], range(1, 24)),
+    ];
+}
+
+function startSession(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        return;
+    }
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    session_name('advent_maintainer');
+    session_set_cookie_params([
+        'path' => rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/') . '/',
+        'httponly' => true, 'samesite' => 'Lax',
+        'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    ]);
+    session_start();
+    $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+}
+
+function sessionAccount(array $state): ?array
+{
+    $account = $state['accounts'][$_SESSION['email'] ?? ''] ?? null;
+    return $account && hash_equals($account['version'], $_SESSION['version'] ?? '') ? $account : null;
+}
+
+function requireAccount(array $state, bool $allowTemporary = false): array
+{
+    $account = sessionAccount($state);
+    if (!$account) {
+        throw new RequestError(401, 'Sign in to continue.');
+    }
+    if (!$allowTemporary && $account['temporary']) {
+        throw new RequestError(403, 'Choose a new password first.');
+    }
+    return $account;
+}
+
+function accountView(?array $account): ?array
+{
+    return $account ? array_intersect_key($account, array_flip(['email', 'role', 'temporary']))
+        + ['emailVerified' => !empty($account['emailVerified'])] : null;
+}
+
+function signIn(array $account): void
+{
+    session_regenerate_id(true);
+    $_SESSION = ['email' => $account['email'], 'version' => $account['version'], 'csrf' => bin2hex(random_bytes(32))];
+}
+
+function headersForApp(): void
+{
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    header('Cache-Control: no-store');
+}
+
+function respond(array $data, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+function integer(mixed $value, int $min, int $max): int
+{
+    $number = is_scalar($value) ? filter_var($value, FILTER_VALIDATE_INT) : false;
+    if ($number === false || $number < $min || $number > $max) {
+        throw new RequestError(400, 'A submitted number is out of range.');
+    }
+    return $number;
+}
+
+function field(array $body, string $key, int $maximum, bool $required = false): string
+{
+    $value = $body[$key] ?? '';
+    if (!is_string($value) || !preg_match('//u', $value) || mb_strlen($value) > $maximum) {
+        throw new RequestError(400, "Invalid $key.");
+    }
+    $value = trim($value);
+    if ($required && $value === '') {
+        throw new RequestError(400, "Enter a $key.");
+    }
+    return $value;
+}
+
+function verifyRevision(array $body, int $revision): void
+{
+    if (integer($body['revision'] ?? null, 0, PHP_INT_MAX) !== $revision) {
+        throw new RequestError(409, 'Another maintainer saved changes here. Reload this editor before saving again.');
+    }
+}

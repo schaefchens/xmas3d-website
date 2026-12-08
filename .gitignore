@@ -1,0 +1,10 @@
+node_modules/
+public/build/
+var/
+app/config.php
+app/mail-config.php
+app/owner-setup.php
+.maintainer-setup-key
+.DS_Store
+
+.env
