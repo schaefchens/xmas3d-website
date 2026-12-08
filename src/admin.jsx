@@ -3,7 +3,7 @@ import { CalendarDays, Check, ChevronLeft, DoorOpen, Eye, Gift, ImagePlus, Loade
 import { api } from './api';
 import { Brand, Media } from './shared';
 import { ShareCalendar } from './share';
-import { calendarPresets, DoorOptions, EventSettings } from './calendar-options';
+import { AppearanceSettings, calendarPresets, DoorOptions, EventSettings } from './calendar-options';
 import { LanguagePicker, useLanguage } from './i18n';
 import './admin.css';
 
@@ -270,6 +270,12 @@ function CalendarSettings({ calendar, submit, dirty, flagDirty, maxUpload, featu
       <FileField name="cover" label="Full-cover artwork" accept={images}
         hint="Use a 3:2 image for landscape or a 2:3 image for portrait. Other proportions are cropped to fit."
         existing={calendar.cover && <img className="editor-cover" src={calendar.cover} alt={t('Current cover artwork')} />} />
+      <AppearanceSettings calendar={calendar}>
+        <FileField name="background" label="Background image (optional)" accept={images} remove
+          hint="A wide image works well. It sits behind the board and moves gently for depth."
+          existing={calendar.background && <img className="editor-cover editor-background" src={calendar.background}
+            alt={t('Current background image')} />} />
+      </AppearanceSettings>
       <FileField name="music" label="Background music" accept={audio} remove
         existing={calendar.music && <audio src={calendar.music} controls preload="metadata" />} />
       <label>{t('Music playback')}

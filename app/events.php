@@ -32,6 +32,13 @@ function calendarDesign(array $calendar): array
     ];
 }
 
+function calendarAppearance(array $calendar): array
+{
+    return ($calendar['appearance'] ?? []) + [
+        'palette' => 'automatic', 'base' => '#3a1924', 'accent' => '#ef8794',
+    ];
+}
+
 function calendarTime(string $value, DateTimeZone $zone): ?DateTimeImmutable
 {
     if ($value === '') return null;

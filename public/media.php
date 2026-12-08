@@ -10,7 +10,7 @@ try {
         throw new RequestError(405, 'Method unavailable.');
     }
     $slot = $_GET['slot'] ?? '';
-    if (!in_array($slot, ['cover', 'music', 'image', 'extra'], true)) {
+    if (!in_array($slot, ['cover', 'background', 'music', 'image', 'extra'], true)) {
         throw new RequestError(404, 'Media unavailable.');
     }
     $day = in_array($slot, ['image', 'extra'], true) ? integer($_GET['day'] ?? null, 1, MAX_CALENDAR_DOORS) : 0;
@@ -30,7 +30,7 @@ try {
         if (!$accessible && (!$account || $account['temporary'] || accountWorkspace($account) !== calendarWorkspace($calendar))) {
             return null;
         }
-        $asset = $day ? $calendar['doors'][$day][$slot] : $calendar[$slot];
+        $asset = $day ? ($calendar['doors'][$day][$slot] ?? null) : ($calendar[$slot] ?? null);
         $file = $asset ? @fopen(assetPath($asset), 'rb') : false;
         if (!$file) {
             throw new RequestError(404, 'Media unavailable.');

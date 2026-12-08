@@ -307,7 +307,7 @@ function replaceAsset(?array $current, string $slot, array $body, array &$create
     $audio = ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/webm'];
     $video = ['video/mp4', 'video/webm', 'video/ogg'];
     $allowed = match ($slot) {
-        'cover', 'image' => $images,
+        'cover', 'background', 'image' => $images,
         'music' => $audio,
         'extra' => array_merge($images, $audio, $video),
     };
@@ -359,6 +359,26 @@ function updateCalendarEffects(array $current, mixed $submitted): array
         $effects[$name] = $enabled === '1' || $enabled === true;
     }
     return $effects;
+}
+
+function updateCalendarAppearance(array $calendar, mixed $submitted): array
+{
+    if (!is_array($submitted)) {
+        throw new RequestError(400, 'Choose valid calendar colors.');
+    }
+    $current = calendarAppearance($calendar);
+    $palette = $submitted['palette'] ?? $current['palette'];
+    if (!in_array($palette, ['automatic', 'winter', 'cranberry', 'honey', 'spring', 'midnight', 'custom'], true)) {
+        throw new RequestError(400, 'Choose valid calendar colors.');
+    }
+    $base = $submitted['base'] ?? $current['base'];
+    $accent = $submitted['accent'] ?? $current['accent'];
+    foreach ([$base, $accent] as $color) {
+        if (!is_string($color) || !preg_match('/^#[a-f0-9]{6}$/iD', $color)) {
+            throw new RequestError(400, 'Choose valid calendar colors.');
+        }
+    }
+    return ['palette' => $palette, 'base' => strtolower($base), 'accent' => strtolower($accent)];
 }
 
 function assertPublishable(array $calendar): void
@@ -533,6 +553,9 @@ function saveCalendar(string $action, array $body): array
                 $calendar['viewerMode'] = $viewerMode;
                 $calendar['musicPlayback'] = $musicPlayback;
                 applyEventSettings($calendar, $body);
+                if (array_key_exists('appearance', $body)) {
+                    $calendar['appearance'] = updateCalendarAppearance($calendar, $body['appearance']);
+                }
                 if (array_key_exists('effects', $body)) {
                     $calendar['effects'] = updateCalendarEffects($calendar['effects'] ?? [], $body['effects']);
                 }
@@ -541,6 +564,7 @@ function saveCalendar(string $action, array $body): array
                     $calendar['giftReceiversCustomized'] = true;
                 }
                 $calendar['cover'] = replaceAsset($calendar['cover'], 'cover', $body, $created, $retired);
+                $calendar['background'] = replaceAsset($calendar['background'] ?? null, 'background', $body, $created, $retired);
                 $calendar['music'] = replaceAsset($calendar['music'], 'music', $body, $created, $retired);
                 $calendar['published'] = ($body['published'] ?? '') === '1';
                 if ($calendar['published']) {

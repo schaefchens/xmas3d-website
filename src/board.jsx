@@ -21,7 +21,7 @@ export function Snow({ ambient = false }) {
   </div>;
 }
 
-export function Board({ calendar, opened, available, doorName, active, onChoose, onOpen, onCancel, onThreshold, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView }) {
+export function Board({ calendar, opened, available, doorName, active, onChoose, onOpen, onCancel, onThreshold, onOrbit, working, sceneReward, reduced, feedback, markerFocus, focusView, onFocusView }) {
   const { t } = useLanguage();
   const { snow = true, lighting = true, sparkles = true } = calendar.effects ?? {};
   const canvas = useRef(null);
@@ -99,6 +99,7 @@ export function Board({ calendar, opened, available, doorName, active, onChoose,
   function orbit(yaw, pitch) {
     Object.assign(controls.current, { yaw, pitch });
     if (!canvasReady) setFlat({ yaw, pitch });
+    onOrbit?.(yaw - baseline.yaw, pitch - baseline.pitch);
   }
 
   function discover(day) {

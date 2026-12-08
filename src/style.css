@@ -55,6 +55,66 @@ img { display: block; max-width: 100%; }
     radial-gradient(ellipse at 23% 86%, #111c30 0%, transparent 43%),
     #080e1a;
 }
+.calendar-world {
+  position: fixed;
+  z-index: -2;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.calendar-world > img {
+  position: absolute;
+  inset: -28px;
+  width: calc(100% + 56px);
+  max-width: none;
+  height: calc(100% + 56px);
+  object-fit: cover;
+  transform: translate3d(var(--world-x, 0px), var(--world-y, 0px), 0);
+  transition: transform .18s ease-out;
+}
+.calendar-world::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #090e1add, #090e1a94 45%, #090e1a45),
+    linear-gradient(0deg, #090e1ad4, transparent 37%, transparent 73%, #090e1a91);
+}
+.focus-view .calendar-world::after {
+  background: radial-gradient(ellipse at center, #070b1226, #070b1289);
+}
+.themed-view {
+  --theme-back: color-mix(in srgb, var(--chosen-base) 27%, #0c0d16);
+  --theme-panel: color-mix(in srgb, var(--chosen-base) 46%, #141522);
+  --theme-raised: color-mix(in srgb, var(--chosen-base) 68%, #242433);
+  --theme-line: color-mix(in srgb, var(--chosen-accent) 32%, #3b3c49);
+  --theme-text: color-mix(in srgb, var(--chosen-accent) 27%, #faf6f0);
+  --theme-action: color-mix(in srgb, var(--chosen-accent) 47%, #fff2e9);
+  --theme-light: color-mix(in srgb, var(--chosen-accent) 25%, #fff9f3);
+  --frost: var(--theme-light);
+  background: radial-gradient(ellipse at 68% 43%, var(--theme-raised), transparent 68%),
+    linear-gradient(155deg, var(--theme-panel), var(--theme-back) 65%);
+}
+.themed-view .calendar-world::after {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--theme-back) 90%, transparent),
+      color-mix(in srgb, var(--theme-back) 66%, transparent) 42%, color-mix(in srgb, var(--theme-back) 21%, transparent)),
+    linear-gradient(0deg, color-mix(in srgb, var(--theme-back) 90%, transparent), transparent 40%,
+      transparent 72%, color-mix(in srgb, var(--theme-back) 54%, transparent));
+}
+.themed-view:has(.calendar-world) .calendar-intro { position: relative; }
+.themed-view:has(.calendar-world) .calendar-intro::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -14px -16px;
+  pointer-events: none;
+  border-radius: 30px;
+  background: color-mix(in srgb, var(--theme-back) 58%, #05070c);
+  filter: blur(16px);
+  opacity: .76;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-world > img { inset: 0; width: 100%; height: 100%; transform: none; transition: none; }
+}
 .site-header { border-bottom: 1px solid #26334b; position: relative; z-index: 2; background: #0a111e8c; }
 .header-inner { min-height: var(--site-header-height); display: flex; justify-content: space-between; align-items: center; gap: 18px; }
 .brand { display: inline-flex; gap: 12px; align-items: center; text-decoration: none; flex: 0 0 auto; }
@@ -681,6 +741,47 @@ a.reward-artwork:hover { border-color: #b6d2ef; }
 .reward-giving a:hover, .reward-giving a:focus-visible {
   background: #e6b27826;
   border-color: #e6b278;
+}
+.themed-view :is(.site-header, .progress-card, .stage-controls, .stage-feedback, .door-instruction, .reward-dialog) {
+  border-color: var(--theme-line);
+  background: var(--theme-panel);
+}
+.themed-view .site-header { background: color-mix(in srgb, var(--theme-back) 91%, transparent); }
+.themed-view .progress-card {
+  background: linear-gradient(125deg, var(--theme-raised), var(--theme-panel));
+}
+.themed-view :is(.brand-mark, .season-select, .header-sound, .icon-btn, .outline-button, .language-picker select) {
+  color: var(--theme-text);
+  background: var(--theme-raised);
+  border-color: var(--theme-line);
+}
+.themed-view :is(.season-select select, .season-select option) { color: var(--theme-text); }
+.themed-view .season-select option { background: var(--theme-panel); }
+.themed-view :is(.icon-btn, .outline-button, .header-sound, .season-select):hover {
+  background: color-mix(in srgb, var(--chosen-accent) 24%, var(--theme-raised));
+}
+.themed-view :is(.primary-button, .calendar-signup) {
+  color: #201921;
+  background: var(--theme-action);
+  border-color: var(--theme-light);
+}
+.themed-view :is(.primary-button, .calendar-signup):hover:not(:disabled) { background: var(--theme-light); }
+.themed-view :is(.brand-sub, .intro-label, .stage-head > span, .progress-heading > span, .season-status,
+    .site-footer, .season-select svg, .header-sound svg, .progress-heading > span svg, .reward-markdown a) {
+  color: var(--theme-text);
+}
+.themed-view .site-footer { border-color: var(--theme-line); }
+.themed-view .progress-track { background: var(--theme-line); }
+.themed-view :is(.progress-track > span, .season-status > span, .stage-label > span) { background: var(--theme-action); }
+.themed-view .stage-glow {
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--chosen-accent) 24%, transparent),
+    color-mix(in srgb, var(--theme-raised) 40%, transparent) 47%, transparent 73%);
+}
+@media (max-width: 760px) {
+  .themed-view .calendar-world::after {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--theme-back) 87%, transparent),
+      color-mix(in srgb, var(--theme-back) 56%, transparent) 52%, color-mix(in srgb, var(--theme-back) 72%, transparent));
+  }
 }
 @media (pointer: coarse) {
   .reward-giving a { min-height: 44px; }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, Gift, LockKeyhole, Minimize, Plus, Settings2, Snowflake, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { api, readPreference, storePreference } from './api';
+import { calendarColors, useWorldMotion } from './calendar-appearance';
 import { Board, Snow } from './board';
 import { Brand } from './shared';
 import { Reward } from './reward';
@@ -143,8 +144,10 @@ function CalendarExperience({ initial }) {
   const animation = useRef(0);
   const noticeTimer = useRef(0);
   const reduced = useReducedMotion();
+  const world = useWorldMotion(calendar.background, reduced);
   const allowsFocus = calendar.viewerMode !== 'standard';
   const focusView = allowsFocus && (focusOverride ?? calendar.viewerMode === 'focus');
+  const colors = calendarColors(calendar.appearance, theme);
   const title = field(calendar, 'title');
   const description = field(calendar, 'description');
   const legacyDates = christmas && calendar.releaseMode === 'daily' && calendar.startsAt?.startsWith(year + '-12-01T00:00');
@@ -349,8 +352,13 @@ function CalendarExperience({ initial }) {
   const availableDays = [...available];
   const next = latest || availableDays.find(day => !opened.has(day)) || availableDays.at(-1);
   const standardTitle = title.toLowerCase() === 'december after dark';
-  return <div className={'visitor-page' + (focusView ? ' focus-view' : '') + (preview ? ' calendar-preview' : '')}
-    onPointerMove={revealFocusTools} onPointerDown={revealFocusTools}>
+  return <div className={'visitor-page' + (focusView ? ' focus-view' : ' themed-view') + (preview ? ' calendar-preview' : '')}
+    style={focusView ? undefined : { '--chosen-base': colors.base, '--chosen-accent': colors.accent }}
+    onPointerMove={event => { revealFocusTools(); world.followPointer(event); }}
+    onPointerDown={revealFocusTools} onPointerLeave={world.clearPointer}>
+    {calendar.background && <div className="calendar-world" ref={world.layer} aria-hidden="true">
+      <img src={calendar.background} alt="" decoding="async" draggable="false" />
+    </div>}
     {snow && <Snow ambient />}
     {!focusView && <Header calendar={calendar} seasons={seasons} sound={sound} onSound={hasSound ? toggleSound : undefined} />}
     {preview ? <div className="preview-toolbar">
@@ -383,6 +391,7 @@ function CalendarExperience({ initial }) {
         calendar={calendar} opened={opened} available={available} doorName={doorName} active={active} working={working} feedback={notice}
         focusView={focusView} onFocusView={allowsFocus ? () => setFocusOverride(true) : undefined}
         onChoose={choose} onOpen={() => open(active)} onCancel={dismiss} sceneReward={sceneReward} reduced={reduced} markerFocus={markerFocus}
+        onOrbit={calendar.background ? world.followOrbit : undefined}
         onThreshold={() => { if (vibration) vibrate(15); if (chimes) playChime('threshold'); }} />
     </main>
     {focusView ? !active && <div className={'focus-tools' + (showFocusTools ? ' focus-tools-visible' : '')}>

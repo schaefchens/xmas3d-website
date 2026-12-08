@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLanguage } from './i18n';
+import { calendarColors } from './calendar-appearance';
 
 export const calendarPresets = {
   christmas: 'Christmas Advent calendar', easter: 'Easter egg hunt', event: 'Other event',
@@ -8,6 +9,36 @@ export const calendarPresets = {
 function Options({ values }) {
   const { t } = useLanguage();
   return Object.entries(values).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>);
+}
+
+export function AppearanceSettings({ calendar, children }) {
+  const { t } = useLanguage();
+  const [palette, setPalette] = useState(calendar.appearance?.palette ?? 'automatic');
+  const [base, setBase] = useState(calendar.appearance?.base ?? '#3a1924');
+  const [accent, setAccent] = useState(calendar.appearance?.accent ?? '#ef8794');
+  const colors = calendarColors({ palette, base, accent }, calendar.design.theme);
+  return <fieldset className="file-field event-fields">
+    <legend>{t('Calendar appearance')}</legend>
+    <div className="palette-options">
+      <label>{t('Standard view colors')}
+        <select name="appearance[palette]" value={palette} onChange={event => setPalette(event.target.value)}>
+          <Options values={{
+            automatic: 'Match the event theme', winter: 'Winter blue', cranberry: 'Cranberry red',
+            honey: 'Honey yellow', spring: 'Spring green', midnight: 'Midnight violet', custom: 'Custom colors',
+          }} />
+        </select>
+      </label>
+      <div className="palette-swatches" aria-hidden="true">
+        <span style={{ backgroundColor: colors.base }} />
+        <span style={{ backgroundColor: colors.accent }} />
+      </div>
+    </div>
+    {palette === 'custom' && <div className="form-columns">
+      <label>{t('Base color')}<input type="color" name="appearance[base]" value={base} onChange={event => setBase(event.target.value)} /></label>
+      <label>{t('Accent color')}<input type="color" name="appearance[accent]" value={accent} onChange={event => setAccent(event.target.value)} /></label>
+    </div>}
+    {children}
+  </fieldset>;
 }
 
 export function EventSettings({ calendar }) {

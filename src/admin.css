@@ -26,6 +26,11 @@
 .nav-heading h3 { margin: 0; font-size: 14px; }
 .featured-action { margin-bottom: 16px; }
 .event-fields { display: grid; gap: 12px; }
+.palette-options { display: flex; align-items: flex-end; gap: 12px; }
+.palette-options label { flex: 1; min-width: 0; }
+.palette-swatches { display: inline-flex; gap: 3px; margin-bottom: 5px; }
+.palette-swatches span { width: 24px; height: 29px; border: 1px solid #8094af; border-radius: 5px; }
+.editor-background { aspect-ratio: 16 / 9; object-fit: cover; }
 .placement-map {
   position: relative; overflow: hidden; width: min(100%, 560px);
   border-radius: 8px; background: #192b44; cursor: crosshair;

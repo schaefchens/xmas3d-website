@@ -50,6 +50,7 @@ function emptyCalendar(int $year, string $title, string $workspace = 'main'): ar
         'giftReceivers' => [],
         'published' => false,
         'cover' => null,
+        'background' => null,
         'music' => null,
         'musicPlayback' => 'repeat',
         'effects' => CALENDAR_EFFECTS,
@@ -130,14 +131,16 @@ function initialData(): array
 function readState(): array
 {
     $state = accessState(static fn (array $state) => $state);
-    if (empty($state['eventDemosInstalled']) && settings()['seed_demo'] && isset($state['calendars'][2026])
-        && function_exists('eventDemoAssetsAvailable') && eventDemoAssetsAvailable()) {
-        return accessState(static function (array &$latest) {
-            installEventDemos($latest);
-            return $latest;
-        }, true);
-    }
-    return $state;
+    if (!settings()['seed_demo'] || !isset($state['calendars'][2026])) return $state;
+    $needsEvents = empty($state['eventDemosInstalled']) && function_exists('eventDemoAssetsAvailable') && eventDemoAssetsAvailable();
+    $needsBackdrops = empty($state['demoBackgroundsInstalled']) && ($needsEvents || !empty($state['eventDemosInstalled']))
+        && function_exists('demoBackgroundAssetsAvailable') && demoBackgroundAssetsAvailable();
+    if (!$needsEvents && !$needsBackdrops) return $state;
+    return accessState(static function (array &$latest) use ($needsEvents, $needsBackdrops) {
+        if ($needsEvents) installEventDemos($latest);
+        if ($needsBackdrops) installDemoBackgrounds($latest);
+        return $latest;
+    }, true);
 }
 
 function accessState(callable $work, bool $write = false): mixed
@@ -260,7 +263,7 @@ function requestedPreviewCalendar(array $state, array $query): array
 
 function mediaUrl(array $calendar, string $slot, int $day = 0, ?string $receipt = null): ?string
 {
-    $asset = $day ? $calendar['doors'][$day][$slot] : $calendar[$slot];
+    $asset = $day ? ($calendar['doors'][$day][$slot] ?? null) : ($calendar[$slot] ?? null);
     if ($asset === null) {
         return null;
     }
@@ -332,6 +335,7 @@ function calendarView(array $calendar): array
         'doorPositions' => array_values(array_map(static fn ($door) => $door['position'] ?? null, $doors)),
         'hiddenDoors' => array_keys(array_filter($doors, static fn ($door, $day) => $door['huntHidden'] ?? ($day % 2 === 0), ARRAY_FILTER_USE_BOTH)),
         'cover' => mediaUrl($calendar, 'cover'), 'music' => mediaUrl($calendar, 'music'),
+        'background' => mediaUrl($calendar, 'background'), 'appearance' => calendarAppearance($calendar),
         'musicPlayback' => $calendar['musicPlayback'] ?? 'repeat',
         'effects' => ($calendar['effects'] ?? []) + CALENDAR_EFFECTS,
         'shareImage' => shareImageUrl($calendar),

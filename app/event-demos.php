@@ -35,6 +35,35 @@ function eventDemoAssetsAvailable(): bool
     return true;
 }
 
+function demoBackgrounds(): array
+{
+    return [
+        2026 => 'winter-world.webp',
+        'main-2026-ea57e0000001' => 'easter-world.webp',
+        'main-2026-a57a00000002' => 'observatory-world.webp',
+    ];
+}
+
+function demoBackgroundAssetsAvailable(): bool
+{
+    foreach (demoBackgrounds() as $file) {
+        if (!is_file(__DIR__ . '/demo/' . $file)) return false;
+    }
+    return true;
+}
+
+function installDemoBackgrounds(array &$state): void
+{
+    if (!empty($state['demoBackgroundsInstalled']) || empty($state['eventDemosInstalled'])) return;
+    foreach (demoBackgrounds() as $key => $file) {
+        if (isset($state['calendars'][$key]) && ($state['calendars'][$key]['background'] ?? null) === null) {
+            $state['calendars'][$key]['background'] = demoAsset($file, 'image/webp');
+            $state['calendars'][$key]['revision']++;
+        }
+    }
+    $state['demoBackgroundsInstalled'] = true;
+}
+
 function installEventDemos(array &$state): void
 {
     if (!empty($state['eventDemosInstalled'])) return;
