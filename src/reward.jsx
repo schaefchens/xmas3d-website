@@ -6,7 +6,7 @@ import { Media } from './shared';
 
 const DoorMarkdown = lazy(() => import('./markdown'));
 
-export function Reward({ reward, dismiss, occasion }) {
+export function Reward({ reward, dismiss, occasion, sound }) {
   const { t, field, language } = useLanguage();
   const title = field(reward, 'title');
   const artwork = rewardImage(reward);
@@ -17,12 +17,31 @@ export function Reward({ reward, dismiss, occasion }) {
   const ratio = mediaAspect(reward.mediaFormat);
   const format = ratio ? reward.mediaFormat : 'auto';
   const ref = useRef(null);
+  const soundtrack = useRef(null);
 
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
     return () => dialog.close();
   }, []);
+
+  useEffect(() => {
+    const track = soundtrack.current;
+    if (!track) return;
+    if (sound && !reward.youtube) track.play().catch(() => {});
+    return () => track.pause();
+  }, [sound, reward.soundtrack, reward.youtube]);
+
+  function coordinateSoundtrack(event) {
+    const track = soundtrack.current;
+    if (event.target !== track) {
+      track.pause();
+      return;
+    }
+    for (const media of event.currentTarget.querySelectorAll('audio, video')) {
+      if (media !== track) media.pause();
+    }
+  }
 
   const hasPrimaryMedia = artwork || hasVideo;
   const showCompanionMedia = reward.image || !hasPrimaryMedia;
@@ -31,6 +50,7 @@ export function Reward({ reward, dismiss, occasion }) {
     href: destination, target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('Open surprise link'),
   } : {};
   return <dialog ref={ref} className="reward-dialog" aria-labelledby="reward-title"
+    onPlayCapture={reward.soundtrack ? coordinateSoundtrack : undefined}
     onCancel={event => { event.preventDefault(); dismiss(); }}
     onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
     <article className={'reward-card' + (hasPrimaryMedia ? ' has-reward-media' : '')}
@@ -51,6 +71,13 @@ export function Reward({ reward, dismiss, occasion }) {
         {destination && <a className="outline-button reward-link" href={destination} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> {t('Open surprise link')}</a>}
         {showCompanionMedia && (reward.extra || reward.youtube) &&
           <div className="reward-companion"><Media content={{ ...reward, title }} /></div>}
+        {reward.soundtrack && <div className="reward-soundtrack">
+          <span id="reward-soundtrack-label">{t('Door soundtrack')}</span>
+          <audio ref={soundtrack} className="media-audio" src={reward.soundtrack} controls preload="none"
+            loop={reward.soundtrackPlayback === 'repeat'} aria-labelledby="reward-soundtrack-label">
+            {t('Your browser cannot play this audio.')}
+          </audio>
+        </div>}
         <Suspense fallback={<p className="reward-message" role="status">{t('Loading the surprise…')}</p>}>
           <DoorMarkdown text={field(reward, 'text')} />
         </Suspense>

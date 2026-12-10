@@ -63,7 +63,10 @@ function emptyCalendar(int $year, string $title, string $workspace = 'main'): ar
 
 function emptyDoor(): array
 {
-    return ['title' => '', 'text' => '', 'image' => null, 'extra' => null, 'youtube' => '', 'revision' => 0];
+    return [
+        'title' => '', 'text' => '', 'image' => null, 'extra' => null, 'youtube' => '',
+        'soundtrack' => null, 'soundtrackPlayback' => 'once', 'revision' => 0,
+    ];
 }
 
 function demoAsset(string $name, string $type): array
@@ -319,6 +322,8 @@ function doorView(array $calendar, int $day, ?string $receipt = null): array
         'extra' => mediaUrl($calendar, 'extra', $day, $receipt),
         'extraType' => $door['extra']['type'] ?? null,
         'youtube' => $door['youtube'],
+        'soundtrack' => mediaUrl($calendar, 'soundtrack', $day, $receipt),
+        'soundtrackPlayback' => $door['soundtrackPlayback'] ?? 'once',
     ];
 }
 

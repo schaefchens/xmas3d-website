@@ -286,6 +286,14 @@ function assetPath(array $asset): string
     return $dir . '/' . basename($asset['file']);
 }
 
+function musicPlaybackMode(mixed $mode): string
+{
+    if (!in_array($mode, ['repeat', 'once'], true)) {
+        throw new RequestError(400, 'Choose a valid music playback mode.');
+    }
+    return $mode;
+}
+
 function replaceAsset(?array $current, string $slot, array $body, array &$created, array &$retired): ?array
 {
     $upload = $_FILES[$slot] ?? null;
@@ -309,7 +317,7 @@ function replaceAsset(?array $current, string $slot, array $body, array &$create
     $allowed = match ($slot) {
         'cover', 'background', 'image' => $images,
         'coverVideo', 'backgroundVideo' => ['video/mp4', 'video/webm'],
-        'music' => $audio,
+        'music', 'soundtrack' => $audio,
         'extra' => array_merge($images, $audio, $video),
     };
     $type = (new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name']);
@@ -344,7 +352,8 @@ function replaceAsset(?array $current, string $slot, array $body, array &$create
 
 function readyDoor(array $door): bool
 {
-    return $door['title'] !== '' && $door['text'] !== '' && ($door['image'] || $door['extra'] || $door['youtube'] !== '');
+    return $door['title'] !== '' && $door['text'] !== ''
+        && ($door['image'] || $door['extra'] || $door['youtube'] !== '' || !empty($door['soundtrack']));
 }
 
 function updateCalendarEffects(array $current, mixed $submitted): array
@@ -538,10 +547,7 @@ function saveCalendar(string $action, array $body): array
                     || !in_array($viewerMode, ['standard', 'optional', 'focus'], true)) {
                     throw new RequestError(400, 'Choose a valid orientation and viewer mode.');
                 }
-                $musicPlayback = $body['musicPlayback'] ?? $calendar['musicPlayback'] ?? 'repeat';
-                if (!in_array($musicPlayback, ['repeat', 'once'], true)) {
-                    throw new RequestError(400, 'Choose a valid music playback mode.');
-                }
+                $musicPlayback = musicPlaybackMode($body['musicPlayback'] ?? $calendar['musicPlayback'] ?? 'repeat');
                 $calendar['title'] = field($body, 'title', 80, true);
                 $calendar['description'] = field($body, 'description', 400);
                 foreach (['titleDe' => 80, 'descriptionDe' => 400] as $key => $limit) {
@@ -607,8 +613,10 @@ function saveCalendar(string $action, array $body): array
                     $door['textDe'] = doorText($body, 'textDe');
                 }
                 $door['youtube'] = youtubeId(field($body, 'youtube', 500));
+                $door['soundtrackPlayback'] = musicPlaybackMode($body['soundtrackPlayback'] ?? $door['soundtrackPlayback'] ?? 'once');
                 $door['image'] = replaceAsset($door['image'], 'image', $body, $created, $retired);
                 $door['extra'] = replaceAsset($door['extra'], 'extra', $body, $created, $retired);
+                $door['soundtrack'] = replaceAsset($door['soundtrack'] ?? null, 'soundtrack', $body, $created, $retired);
                 if ($door['extra'] && $door['youtube'] !== '') {
                     throw new RequestError(400, 'Choose an extra upload or a YouTube video.');
                 }

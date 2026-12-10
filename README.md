@@ -24,6 +24,8 @@ To use the maintainer studio locally, set a setup key you can retrieve. For inst
 
 Use JPEG, PNG, WebP, GIF or AVIF for pictures. For audio, MP3 is widely supported. For video, MP4 with H.264 and AAC works on most browsers. The studio also accepts WebM and supported Ogg media. The per-file application limit is 100 MB, subject to the PHP upload and request size limits.
 
+In the door editor, add an optional **Door soundtrack** and choose **Play once** per opening or **Repeat**. The soundtrack plays only in the open surprise, and the calendar music pauses while that surprise is on screen. Visitors can play or pause the soundtrack in the detail view, including when autoplay is disabled or the door contains a YouTube video.
+
 Under **Calendar appearance**, choose event-matched colors, a preset, or your own base and accent colors for the standard view. The automatic Easter palette uses honey yellow. An optional background image sits behind the board in both views. It shifts as visitors move the pointer or rotate the board and stays stationary when reduced motion is enabled. Each demo includes a backdrop, which can be replaced or removed in the studio.
 
 The demo calendars use still covers and video backdrops. Maintainers can upload optional MP4 or WebM loops for either layer. Both play silently. The still cover doubles as the sharing image and is used when motion is paused or reduced. A separate background image serves as the fallback behind the board. Visitors can pause and resume the loops from the board controls. The Play button also starts the loops when the browser blocks autoplay.

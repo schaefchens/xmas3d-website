@@ -11,7 +11,7 @@ const images = 'image/jpeg,image/png,image/webp,image/gif,image/avif';
 const audio = 'audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/webm,.mp3,.m4a,.wav,.ogg';
 const sceneVideo = 'video/mp4,video/webm';
 const media = images + ',' + audio + ',video/mp4,video/webm,video/ogg';
-const ready = door => door.title && door.text && (door.image || door.extra || door.youtube);
+const ready = door => door.title && door.text && (door.image || door.extra || door.youtube || door.soundtrack);
 const credentialFields = form => Object.fromEntries(new FormData(form).entries());
 const calendarStatus = calendar => calendar.moderated ? 'Taken down' : calendar.published ? 'Published' : 'Draft';
 const Operation = createContext(null);
@@ -383,6 +383,16 @@ function DoorEditor({ calendar, day, submit, flagDirty }) {
           placeholder="https://www.youtube.com/watch?v=…" />
       </label>
       <p className="form-hint">{t('Use a YouTube link or an extra upload. You can include door artwork with either option.')}</p>
+      <FileField name="soundtrack" label="Door soundtrack (optional)" accept={audio} remove
+        hint="Add music or sound for the open surprise."
+        existing={door.soundtrack && <audio className="media-audio" src={door.soundtrack} controls preload="none"
+          aria-label={t('Door soundtrack')} />} />
+      <label>{t('Door soundtrack playback')}
+        <select name="soundtrackPlayback" defaultValue={door.soundtrackPlayback ?? 'once'}>
+          <option value="once">{t('Play once')}</option>
+          <option value="repeat">{t('Repeat')}</option>
+        </select>
+      </label>
       <label>{t('Surprise link (optional)')}
         <input type="url" name="link" defaultValue={door.link} maxLength={2048} placeholder="https://…" />
       </label>

@@ -758,6 +758,8 @@ a.reward-artwork:hover { border-color: #b6d2ef; }
 .reward-close { position: absolute; z-index: 2; top: 11px; right: 11px; }
 .reward-copy .outline-button { margin-top: 7px; }
 .reward-copy .reward-link { margin-block: 12px 5px; }
+.reward-soundtrack { margin-block: 14px; color: #c5d0e0; font-size: .8rem; }
+.reward-soundtrack .media-audio { display: block; margin: 5px 0 0; }
 .reward-giving {
   grid-column: 1 / -1;
   display: flex;

@@ -213,7 +213,7 @@ function CalendarExperience({ initial }) {
     };
   }, [id, progressKey, receiptKey, preview]);
 
-  const mediaPlaying = Boolean(reward && (reward.youtube || /^(audio|video)\//.test(reward.extraType ?? '')));
+  const mediaPlaying = Boolean(reward && (reward.soundtrack || reward.youtube || /^(audio|video)\//.test(reward.extraType ?? '')));
   const repeatMusic = calendar.musicPlayback !== 'once';
   useEffect(() => {
     const music = audio.current;
@@ -483,7 +483,7 @@ function CalendarExperience({ initial }) {
       <CalendarDays size={17} aria-hidden="true" /> {t('Show calendar')}
     </button>}
     {calendar.music && <audio ref={audio} src={calendar.music} loop={repeatMusic} preload="none" />}
-    {reward && <Reward reward={reward} dismiss={dismiss} occasion={legacyDates ? date(reward.day, year) : doorName(reward.day)} />}
+    {reward && <Reward reward={reward} dismiss={dismiss} sound={sound} occasion={legacyDates ? date(reward.day, year) : doorName(reward.day)} />}
   </div>;
 }
 

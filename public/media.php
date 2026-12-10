@@ -10,10 +10,11 @@ try {
         throw new RequestError(405, 'Method unavailable.');
     }
     $slot = $_GET['slot'] ?? '';
-    if (!in_array($slot, ['cover', 'coverVideo', 'background', 'backgroundVideo', 'music', 'image', 'extra'], true)) {
+    $doorSlots = ['image', 'extra', 'soundtrack'];
+    if (!in_array($slot, ['cover', 'coverVideo', 'background', 'backgroundVideo', 'music', ...$doorSlots], true)) {
         throw new RequestError(404, 'Media unavailable.');
     }
-    $day = in_array($slot, ['image', 'extra'], true) ? integer($_GET['day'] ?? null, 1, MAX_CALENDAR_DOORS) : 0;
+    $day = in_array($slot, $doorSlots, true) ? integer($_GET['day'] ?? null, 1, MAX_CALENDAR_DOORS) : 0;
     $read = static function (array $state) use ($slot, $day) {
         $calendar = requestedCalendar($state, $_GET);
         if (!$calendar || $day > calendarCount($calendar)) {
